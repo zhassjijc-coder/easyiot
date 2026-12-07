@@ -1,0 +1,154 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DB:-easyiot}
+      MYSQL_USER: ${MYSQL_USERNAME:-easyiot}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+    # MySQL 仅通过 Compose 网络访问，不发布到宿主机。
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" -D \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+    restart: unless-stopped
+    logging: *default-logging
+
+  tdengine:
+    image: tdengine/tsdb:3.3.8.8
+    hostname: tdengine
+    environment:
+      TAOS_FQDN: tdengine
+      TAOS_ROOT_PASSWORD: ${IOT_TDENGINE_PASSWORD:?Set IOT_TDENGINE_PASSWORD in .env}
+      TAOS_DISABLE_KEEPER: "1"
+      TAOS_DISABLE_EXPLORER: "1"
+      TAOS_DISABLE_TAOSX: "1"
+      TAOS_MONITOR: "0"
+      TZ: Asia/Shanghai
+    volumes:
+      - tdengine-data:/var/lib/taos
+      - tdengine-logs:/var/log/taos
+    # Only the backend connects over the Compose network; no public database ports.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          response=$$(curl -fsS --max-time 4 -u "root:$$TAOS_ROOT_PASSWORD"
+          -H 'Content-Type: text/plain' --data-binary 'SELECT status FROM information_schema.ins_dnodes'
+          http://127.0.0.1:6041/rest/sql)
+          && printf '%s' "$$response" | grep -Eq '"code"[[:space:]]*:[[:space:]]*0([,}])'
+          && printf '%s' "$$response" | grep -q '"ready"'
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+    restart: unless-stopped
+    logging: *default-logging
+
+  easyiot:
+    image: ${EASYIOT_BACKEND_IMAGE:?Set published backend image repository}:${EASYIOT_IMAGE_TAG:-local}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      tdengine:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: ${MYSQL_DB:-easyiot}
+      MYSQL_USERNAME: ${MYSQL_USERNAME:-easyiot}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      IOT_TELEMETRY_STORE: ${IOT_TELEMETRY_STORE:-tdengine}
+      IOT_TDENGINE_URL: ${IOT_TDENGINE_URL:-http://tdengine:6041}
+      IOT_TDENGINE_DATABASE: ${IOT_TDENGINE_DATABASE:-easyiot_ts}
+      IOT_TDENGINE_USERNAME: ${IOT_TDENGINE_USERNAME:-root}
+      IOT_TDENGINE_PASSWORD: ${IOT_TDENGINE_PASSWORD:?Set IOT_TDENGINE_PASSWORD in .env}
+      IOT_TDENGINE_KEEP_DAYS: ${IOT_TDENGINE_KEEP_DAYS:-365}
+      SERVER_PORT: 8080
+      IOT_MQTT_PORT: 1883
+      IOT_MQTT_DATA_PATH: /app/data/mqtt
+      IOT_JWT_SECRET: ${IOT_JWT_SECRET:?Set IOT_JWT_SECRET to at least 32 random bytes}
+      IOT_SIMULATOR_ENABLED: ${IOT_SIMULATOR_ENABLED:-false}
+      IOT_DEMO_DATA_ENABLED: ${IOT_DEMO_DATA_ENABLED:-false}
+      IOT_VIDEO_ENABLED: ${IOT_VIDEO_ENABLED:-false}
+      IOT_VIDEO_BASE_URL: ${IOT_VIDEO_BASE_URL:-http://gowvp:15123}
+      IOT_VIDEO_API_SECRET: ${IOT_VIDEO_API_SECRET:-}
+      IOT_VIDEO_USERNAME: ${IOT_VIDEO_USERNAME:-}
+      IOT_VIDEO_PASSWORD: ${IOT_VIDEO_PASSWORD:-}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms256m -Xmx512m}
+      LOG_HOME: /app/logs
+      TZ: Asia/Shanghai
+    volumes:
+      - mqtt-data:/app/data/mqtt
+      - backend-logs:/app/logs
+    ports:
+      - "${EASYIOT_API_BIND:-127.0.0.1}:${EASYIOT_API_PORT:-8080}:8080"
+      # 内部固定 1883；只改变宿主机端口，避免与内置网关配置不一致。
+      - "${EASYIOT_MQTT_BIND:-127.0.0.1}:${EASYIOT_MQTT_PORT:-1883}:1883"
+    healthcheck:
+      # 401 表示受保护的 HTTP 接口已启动；完整数据库/协议验收使用 smoke 脚本。
+      test: ["CMD-SHELL", "test \"$$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:8080/api/auth/me)\" = 401"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+    restart: unless-stopped
+    logging: *default-logging
+
+  web:
+    image: ${EASYIOT_WEB_IMAGE:?Set published web image repository}:${EASYIOT_IMAGE_TAG:-local}
+    depends_on:
+      easyiot:
+        condition: service_healthy
+        # Nginx resolves its upstream on startup; refresh it after Compose updates the backend.
+        restart: true
+    environment:
+      EASYIOT_API_UPSTREAM: easyiot:8080
+      EASYIOT_WEB_ROOT: /usr/share/nginx/html
+    ports:
+      - "${EASYIOT_WEB_BIND:-127.0.0.1}:${EASYIOT_WEB_PORT:-8088}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    logging: *default-logging
+
+  gowvp:
+    image: ${GOWVP_IMAGE:-gospace/gowvp:latest}
+    profiles: [video]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:15123:15123"
+      - "15060:15060/tcp"
+      - "15060:15060/udp"
+      - "20000-20100:20000-20100/tcp"
+      - "20000-20100:20000-20100/udp"
+      # Stable v1.4.x uses 8000 for WebRTC; newer builds use the first RTP port.
+      - "8000:8000/tcp"
+      - "8000:8000/udp"
+    volumes:
+      - ./video/data:/opt/media/bin/configs
+    logging:
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+volumes:
+  mysql-data:
+  tdengine-data:
+  tdengine-logs:
+  mqtt-data:
+  backend-logs:

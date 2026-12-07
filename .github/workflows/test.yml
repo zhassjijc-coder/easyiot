@@ -1,0 +1,56 @@
+name: tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: [3306:3306]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      tdengine:
+        image: tdengine/tsdb:3.3.8.8
+        env:
+          TAOS_FQDN: tdengine
+          TAOS_ROOT_PASSWORD: easyiot-ci-tdengine-password
+          TAOS_DISABLE_KEEPER: '1'
+          TAOS_DISABLE_EXPLORER: '1'
+          TAOS_DISABLE_TAOSX: '1'
+          TAOS_MONITOR: '0'
+        ports: [6041:6041]
+        options: >-
+          --hostname tdengine
+          --health-cmd="curl -fsS -u root:easyiot-ci-tdengine-password --data-binary 'SELECT status FROM information_schema.ins_dnodes' http://127.0.0.1:6041/rest/sql | grep -q ready"
+          --health-interval=10s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            front/package-lock.json
+            app/package-lock.json
+      - run: npm ci
+        working-directory: front
+      - run: npm ci
+        working-directory: app
+      - run: bash tools/test.sh --integration
+      - run: mvn -B -Diot.tdengine.integration=true -Diot.tdengine.pipeline=true -Dtest=TdengineIntegrationTest,TdenginePipelineIntegrationTest test
+        working-directory: backend
+        env:
+          IOT_TDENGINE_URL: http://127.0.0.1:6041
+          IOT_TDENGINE_USERNAME: root
+          IOT_TDENGINE_PASSWORD: easyiot-ci-tdengine-password

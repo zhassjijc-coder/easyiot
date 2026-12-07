@@ -1,0 +1,117 @@
+# Dependencies, builds and caches
+node_modules/
+dist/
+target/
+build/
+.gradle/
+.cache/
+.test-build/
+coverage/
+*.tsbuildinfo
+*.class
+*.apk
+*.aab
+*.hprof
+*.war
+*.jar
+# The Gradle bootstrap JAR is part of the Android source setup.
+!/app/android/gradle/wrapper/gradle-wrapper.jar
+
+# Runtime data, logs and databases (keep SQL schema sources)
+/backend/data/
+/backend/logs/
+/deploy/video/data/
+backups/
+certs/
+*.log
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.mv.db
+*.sql
+# Keep the SQL inputs from which the databases and bundles are generated.
+!/backend/src/main/resources/db/*.sql
+!/backend/sqls/schema.sql
+!/backend/sqls/demo-data.sql
+!/quick start/database/schema.sql
+!/quick start/database/demo-data.sql
+*.dump
+*.sql.gz
+*.sql.zip
+
+# Real environment files and private keys; retain templates
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+*.env
+*.env.*
+!*.env.example
+.npmrc
+.netrc
+.pypirc
+credentials.json
+service-account*.json
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+*.crt
+*.cer
+*.ppk
+id_rsa
+id_ed25519
+
+# Android local settings and generated Capacitor assets
+/app/android/local.properties
+/app/android/keystore.properties
+/app/android/app/google-services.json
+/app/android/capacitor-cordova-android-plugins/
+/app/android/app/src/main/assets/public/
+/app/android/app/src/main/assets/capacitor.config.json
+/app/android/app/src/main/assets/capacitor.plugins.json
+/app/android/app/src/main/res/xml/config.xml
+# Keep android/, gradlew*, and gradle/wrapper/ in version control.
+
+# Editor, OS and temporary files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
+.playwright/
+playwright-report/
+test-results/
+
+# Local AI tool state and development-only notes (retain on disk)
+/.codex/
+/.agents/
+/.claude/
+/.cursor/
+/开发计划记录.md
+/OpenIoT_开源物联网平台技术方案*.md
+/docs/ARCHITECTURE.md
+/docs/PROJECT_GUIDE.md
+/docs/*_REPORT.md
+/docs/VIDEO_APP_TESTING.md
+# Public screenshots live in docs/images/ and are intentionally tracked.
+
+# Standalone Docker bundle: keep recipes; regenerate binary/site artifacts before upload.
+/quick start/video/data/
+/quick start/bundle-info.json
+/quick start/*.tar
+/quick start/*.tar.gz
+/quick start/*.tgz
+/quick start/*.zip

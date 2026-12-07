@@ -1,0 +1,6 @@
+# Optional development/migration access; combine with docker-compose.yml.
+# Keep database access on loopback. Production Compose exposes no TDengine ports.
+services:
+  tdengine:
+    ports:
+      - "127.0.0.1:${EASYIOT_TDENGINE_LOCAL_PORT:-16041}:6041"

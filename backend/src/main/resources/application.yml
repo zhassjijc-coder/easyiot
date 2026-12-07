@@ -1,0 +1,70 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: easy-iot-backend
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DB:easyiot}?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      # 建表、种子与增量列均可重复执行；真实迁移失败必须阻止服务带缺表启动。
+      mode: always
+      encoding: utf-8
+      continue-on-error: false
+      schema-locations: classpath:db/schema.sql
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+iot:
+  demo-data:
+    # Optional fixtures, created once per database. Does not control live telemetry simulation.
+    enabled: ${IOT_DEMO_DATA_ENABLED:false}
+  telemetry:
+    store: ${IOT_TELEMETRY_STORE:tdengine}
+    tdengine:
+      url: ${IOT_TDENGINE_URL:http://127.0.0.1:6041}
+      database: ${IOT_TDENGINE_DATABASE:easyiot_ts}
+      username: ${IOT_TDENGINE_USERNAME:root}
+      password: ${IOT_TDENGINE_PASSWORD:taosdata}
+      timeout-ms: ${IOT_TDENGINE_TIMEOUT_MS:5000}
+      keep-days: ${IOT_TDENGINE_KEEP_DAYS:365}
+      query-limit: ${IOT_TDENGINE_QUERY_LIMIT:10000}
+    outbox:
+      batch-size: ${IOT_TELEMETRY_OUTBOX_BATCH_SIZE:100}
+      retry-delay-ms: ${IOT_TELEMETRY_OUTBOX_RETRY_DELAY_MS:5000}
+      poll-interval-ms: ${IOT_TELEMETRY_OUTBOX_POLL_INTERVAL_MS:1000}
+  video:
+    enabled: ${IOT_VIDEO_ENABLED:false}
+    base-url: ${IOT_VIDEO_BASE_URL:http://127.0.0.1:15123}
+    api-secret: ${IOT_VIDEO_API_SECRET:}
+    username: ${IOT_VIDEO_USERNAME:}
+    password: ${IOT_VIDEO_PASSWORD:}
+  jwt:
+    # HS256 密钥(生产环境务必修改且不少于 32 字节)
+    secret: ${IOT_JWT_SECRET:easyiot-default-secret-key-please-change-0123456789}
+    expire-hours: 24
+  mqtt:
+    # 内嵌 MQTT Broker 端口
+    port: ${IOT_MQTT_PORT:1883}
+    client-id: easy-iot-platform
+  # 设备实时值存储: memory | redis(预留)
+  state-store: memory
+  simulator:
+    # 内置遥测模拟器,无需真实硬件即可全链路演示
+    enabled: ${IOT_SIMULATOR_ENABLED:false}
+    interval-ms: 3000
+
+logging:
+  level:
+    com.easyiot: info

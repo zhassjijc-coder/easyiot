@@ -1,0 +1,13 @@
+services:
+  mobile:
+    image: easyiot-mobile:${EASYIOT_IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: app/Dockerfile
+    depends_on:
+      easyiot:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "${EASYIOT_APP_BIND:-127.0.0.1}:${EASYIOT_APP_PORT:-8089}:80"
+    restart: unless-stopped

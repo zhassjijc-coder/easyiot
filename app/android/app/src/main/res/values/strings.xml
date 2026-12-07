@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">EasyIoT</string>
+    <string name="title_activity_main">EasyIoT</string>
+    <string name="package_name">com.easyiot.mobile</string>
+    <string name="custom_url_scheme">com.easyiot.mobile</string>
+</resources>

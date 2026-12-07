@@ -1,0 +1,16 @@
+node_modules
+dist
+.vite
+.test-build
+coverage
+*.log
+.env
+.env.*
+.npmrc
+.netrc
+certs
+backups
+*.pem
+*.key
+.git
+.DS_Store

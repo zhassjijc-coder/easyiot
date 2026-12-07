@@ -1,0 +1,16 @@
+.video-page { max-width: 1600px; margin: auto; }
+.video-hero { display: flex; align-items: center; justify-content: space-between; padding: 28px 32px; margin-bottom: 22px; border: 1px solid #dce8ff; border-radius: 20px; background: linear-gradient(115deg, #fff, #edf4ff); }
+.video-hero h2 { margin: 8px 0 !important; }
+.video-eyebrow { color: #3267ce; font-size: 11px; letter-spacing: 2.2px; font-weight: 700; }
+.video-hero-icon { font-size: 48px; color: #3971df; padding: 16px 24px; background: #ffffffa8; border-radius: 20px; }
+.video-toolbar { margin-bottom: 22px; }
+.video-card { overflow: hidden; border-color: #e2eaf7; box-shadow: 0 6px 24px #224e8e06; }
+.video-card .ant-card-body { padding: 0; }
+.video-viewer { position: relative; aspect-ratio: 16 / 9; background: #eaf0f8; overflow: hidden; }
+.video-viewer video { width: 100%; height: 100%; object-fit: contain; background: #142033; }
+.video-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; text-align: center; padding: 16px; background: radial-gradient(ellipse at center, #fff 0, #edf3fc 80%); }
+.video-placeholder > .anticon { font-size: 34px; color: #759bd9; }
+.video-placeholder strong { color: #344c70; }
+.video-stop { position: absolute; right: 12px; top: 12px; }
+.video-card-footer { padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+@media (max-width: 640px) { .video-hero { padding: 20px; }.video-hero-icon { display: none; }.video-placeholder { gap: 6px; font-size: 12px; } }

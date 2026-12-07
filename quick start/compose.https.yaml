@@ -1,0 +1,17 @@
+# Linux: COMPOSE_FILE=compose.yaml:compose.https.yaml
+# Or: COMPOSE_FILE=compose.mysql.yaml:compose.https.yaml
+# TLS applies only to the EasyIoT management web/API/WebSocket entry point.
+# MQTT, databases, GoWVP and GB28181 media services are unchanged.
+services:
+  web:
+    environment:
+      EASYIOT_TLS_DOMAIN: ${EASYIOT_TLS_DOMAIN:?Set your certificate domain in .env}
+      NGINX_ENVSUBST_FILTER: "^(EASYIOT_API_UPSTREAM|EASYIOT_WEB_ROOT|EASYIOT_TLS_DOMAIN)$"
+    ports:
+      - "${EASYIOT_TLS_BIND:-0.0.0.0}:80:80"
+      - "${EASYIOT_TLS_BIND:-0.0.0.0}:443:443"
+    volumes:
+      - ./web/default.https.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certs:/etc/nginx/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz"]
