@@ -90,3 +90,7 @@ docs/       使用说明与截图
 ```
 
 当前采用单实例架构，普通设备与视频为平台共享资源，尚未实现完整多租户隔离。视频依赖独立的 [GoWVP/Owl](https://github.com/gowvp/owl) 与 ZLMediaKit；真实摄像头、跨网络播放和 Android 真机需按实际环境验收。
+
+## 开源协议
+
+EasyIoT 采用 [MIT 许可证](LICENSE)。

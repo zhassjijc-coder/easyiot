@@ -92,3 +92,7 @@ docs/       Guides and screenshots
 ```
 
 The current architecture runs as a single instance. Devices and video resources are shared across the platform; full tenant isolation is not implemented. Video requires separate [GoWVP/Owl](https://github.com/gowvp/owl) and ZLMediaKit services. Real cameras, cross-network playback, and Android hardware require validation in the target environment.
+
+## License
+
+EasyIoT is licensed under the [MIT License](LICENSE).
