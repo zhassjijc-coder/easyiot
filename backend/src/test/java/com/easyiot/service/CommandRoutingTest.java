@@ -25,7 +25,7 @@ class CommandRoutingTest {
     private final ObjectMapper json = new ObjectMapper();
     private final DeviceService service = new DeviceService(devices, mock(ProductService.class), mock(TelemetryStorage.class),
             mock(StateStore.class), mqtt, modbus, channels, mock(IotChannelMapper.class), gateways,
-            json, mock(EmbeddedMqttBroker.class), mock(RealtimePushService.class));
+            json, mock(EmbeddedMqttBroker.class), mock(RealtimePushService.class), mock(com.easyiot.modbus.ModbusTcpServer.class));
 
     private IotChannel boundDevice(boolean enabled) {
         Device device = new Device(); device.setId(1L); device.setSn("D-1"); device.setProductId(2L);

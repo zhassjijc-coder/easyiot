@@ -21,7 +21,7 @@ class GatewayRuntimeLifecycleTest {
     private final IngestService ingest = mock(IngestService.class);
     private final IotGatewayMapper gateways = mock(IotGatewayMapper.class);
     private final GatewayRuntimeManager manager = new GatewayRuntimeManager(gateways, mock(IotChannelMapper.class),
-            ingest, new ObjectMapper(), mock(EmbeddedMqttBroker.class));
+            ingest, new ObjectMapper(), mock(EmbeddedMqttBroker.class), mock(com.easyiot.modbus.ModbusTcpServer.class));
     private final GatewayRuntime runtime = new GatewayRuntime(1L);
     private final ModbusGatewayTask oldTask = mock(ModbusGatewayTask.class);
     private final IotChannel channel = new IotChannel();

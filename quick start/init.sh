@@ -17,6 +17,8 @@ if [[ ! -e .env ]]; then
   cp .env.example .env
   for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD IOT_TDENGINE_PASSWORD IOT_JWT_SECRET; do
     value=$(secret)
+    # TDengine 3.3.8.8 rejects lowercase hexadecimal alone. Keep all 192 random bits.
+    if [[ $key == IOT_TDENGINE_PASSWORD ]]; then value="Td9_${value}"; fi
     sed -i "s|^${key}=.*$|${key}=${value}|" .env
   done
   chmod 600 .env

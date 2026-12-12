@@ -140,7 +140,7 @@ public class ProductService {
 
     private String protocol(String value) {
         String protocol = RequestValidation.requiredText(value, "接入协议", 20).toUpperCase(Locale.ROOT);
-        if (!Set.of("MQTT", "MODBUS_TCP").contains(protocol)) throw new BizException("接入协议仅支持 MQTT 或 MODBUS_TCP");
+        if (!Set.of("MQTT", "MODBUS_TCP", "MODBUS_TCP_SERVER").contains(protocol)) throw new BizException("接入协议仅支持 MQTT、MODBUS_TCP 或 MODBUS_TCP_SERVER");
         return protocol;
     }
 

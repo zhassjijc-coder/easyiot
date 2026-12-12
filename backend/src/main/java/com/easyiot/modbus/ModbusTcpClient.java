@@ -17,7 +17,7 @@ import java.util.List;
  * MBAP 头(事务ID 2B + 协议ID 2B=0 + 长度 2B + unitId 1B)+ PDU。
  * 支持功能码:FC01 读线圈 / FC02 读离散输入 / FC03 读保持寄存器 / FC04 读输入寄存器
  * / FC05 写单线圈 / FC06 写单寄存器 / FC16 写多寄存器。
- * 按需连接、用完即关(非线程安全,单次请求-应答串行)。
+ * 主动连接按需创建，设备主动接入时复用已有会话。单次请求-应答串行。
  */
 public class ModbusTcpClient implements Closeable {
 
@@ -33,6 +33,14 @@ public class ModbusTcpClient implements Closeable {
     /** FC16 单次最多写 120 个寄存器(协议上限 123,留裕量) */
     private static final int MAX_WRITE_REGISTERS = 120;
 
+    /** A reverse connection supplies whole MBAP frames. Its lifetime belongs to the listener. */
+    interface Transport {
+        byte[] exchange(byte[] request, int timeoutMs) throws IOException;
+        void disconnect();
+        int heartbeatPrefix();
+    }
+
+    private final Transport transport;
     private final String host;
     private final int port;
     private final int timeoutMs;
@@ -46,7 +54,12 @@ public class ModbusTcpClient implements Closeable {
     }
 
     public ModbusTcpClient(String host, int port, int timeoutMs) {
+        this(host, port, timeoutMs, null);
+    }
+
+    ModbusTcpClient(String host, int port, int timeoutMs, Transport transport) {
         if (timeoutMs < 1 || timeoutMs > 60000) throw new IllegalArgumentException("Modbus timeoutMs must be 1..60000");
+        this.transport = transport;
         this.host = host;
         this.port = port;
         this.timeoutMs = timeoutMs;
@@ -194,17 +207,20 @@ public class ModbusTcpClient implements Closeable {
             return exchange(functionCode, unitId, pduRequest);
         } catch (IOException e) {
             // 半帧/超时后丢弃连接,后续请求不得消费遗留响应。
-            close();
+            if (transport != null) transport.disconnect();
+            else close();
             throw e;
         }
     }
 
     private byte[] exchange(int functionCode, int unitId, byte[] pduRequest) throws IOException {
-        if (socket == null || !socket.isConnected()) {
+        if (transport == null && (socket == null || !socket.isConnected())) {
             close();
             connect();
         }
         int txId = ++transactionId & 0xFFFF;
+        // Reserve the first two heartbeat bytes so a reply is never ambiguous at a frame boundary.
+        if (transport != null && txId == transport.heartbeatPrefix()) txId = ++transactionId & 0xFFFF;
         int length = 1 + 1 + pduRequest.length; // unitId + functionCode + PDU 数据
         byte[] adu = new byte[8 + pduRequest.length];
         adu[0] = (byte) (txId >> 8);
@@ -216,13 +232,16 @@ public class ModbusTcpClient implements Closeable {
         adu[6] = (byte) unitId;
         adu[7] = (byte) functionCode; // PDU 首字节 = 功能码
         System.arraycopy(pduRequest, 0, adu, 8, pduRequest.length);
-        out.write(adu);
-        out.flush();
         RawProtocolLogger.modbus(host + ":" + port, unitId, true, adu);
-
-        // 读响应 MBAP(7 字节)+ PDU
-        byte[] mbap = new byte[7];
-        in.readFully(mbap);
+        byte[] mbap;
+        if (transport == null) {
+            out.write(adu);
+            out.flush();
+            mbap = new byte[7];
+            in.readFully(mbap);
+        } else {
+            mbap = transport.exchange(adu, timeoutMs);
+        }
         int respTxId = (mbap[0] & 0xFF) << 8 | (mbap[1] & 0xFF);
         int protocolId = (mbap[2] & 0xFF) << 8 | (mbap[3] & 0xFF);
         int respLength = (mbap[4] & 0xFF) << 8 | (mbap[5] & 0xFF);
@@ -233,11 +252,14 @@ public class ModbusTcpClient implements Closeable {
         if (respLength < 2 || respLength > 254) {
             throw new IOException("invalid MBAP length: " + respLength);
         }
-        byte[] pdu = new byte[respLength - 1];
-        in.readFully(pdu);
-        byte[] respAdu = new byte[7 + pdu.length];
-        System.arraycopy(mbap, 0, respAdu, 0, 7);
-        System.arraycopy(pdu, 0, respAdu, 7, pdu.length);
+        byte[] respAdu;
+        if (transport == null) {
+            respAdu = Arrays.copyOf(mbap, 6 + respLength);
+            in.readFully(respAdu, 7, respLength - 1);
+        } else {
+            respAdu = mbap;
+        }
+        byte[] pdu = Arrays.copyOfRange(respAdu, 7, respAdu.length);
         RawProtocolLogger.modbus(host + ":" + port, respUnitId, false, respAdu);
         if ((pdu[0] & 0xFF) != functionCode) {
             if ((pdu[0] & 0xFF) == (functionCode | 0x80)) {

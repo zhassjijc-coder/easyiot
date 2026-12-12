@@ -161,6 +161,7 @@ public class GatewayRuntime {
     }
 
     public void cancelPollTask() {
+        if (modbusTask != null) modbusTask.stop();
         this.modbusTask = null;
         ScheduledFuture<?> task = this.pollTask;
         if (task != null) {

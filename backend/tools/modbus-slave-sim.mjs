@@ -3,6 +3,7 @@
  * Modbus TCP 从站模拟器(零依赖,Node 原生 net)
  *
  * 用法: node tools/modbus-slave-sim.mjs [port]
+ * 主动连接平台: node tools/modbus-slave-sim.mjs --connect GW01 [host] [port]
  *   - 默认监听 15020,unitId = 1(可改 UNIT_ID 常量)
  *
  * 寄存器布局(与产品 MB-TEMP / 测试用例对应):
@@ -20,8 +21,9 @@
 
 import net from 'node:net'
 
-const PORT = Number(process.argv[2] || 15020)
-const HOST = process.env.MODBUS_SIM_HOST || '0.0.0.0'
+const reverse = process.argv[2] === '--connect'
+const PORT = Number(reverse ? process.argv[5] || 15021 : process.argv[2] || 15020)
+const HOST = reverse ? process.argv[4] || '127.0.0.1' : process.env.MODBUS_SIM_HOST || '0.0.0.0'
 const UNIT_ID = 1
 const REG_COUNT = 1024 // 16-bit 寄存器区
 const COIL_COUNT = 1024
@@ -138,8 +140,8 @@ function writeMultipleRegisters(pdu) {
 }
 
 // ---- TCP 服务 -------------------------------------------------------------
-const server = net.createServer((socket) => {
-  log(`连接进入: ${socket.remoteAddress}:${socket.remotePort}`)
+function serve(socket) {
+  log(`连接建立: ${socket.remoteAddress}:${socket.remotePort}`)
   let buffer = Buffer.alloc(0)
 
   socket.on('data', (chunk) => {
@@ -147,6 +149,7 @@ const server = net.createServer((socket) => {
     // 按 MBAP 长度字段切帧,处理粘包
     while (buffer.length >= 7) {
       const length = buffer.readUInt16BE(4)
+      if (length < 6 || length > 254 || buffer.readUInt16BE(2) !== 0) return socket.destroy()
       const frameLen = 6 + length // MBAP 前 6 字节 + length(含 unitId + PDU)
       if (buffer.length < frameLen) break
       const txId = buffer.readUInt16BE(0)
@@ -154,6 +157,7 @@ const server = net.createServer((socket) => {
       const unitId = buffer[6]
       const pdu = buffer.subarray(7, frameLen)
 
+      if (pdu[0] === 16 && (pdu.length < 6 || pdu.length !== pdu[5] + 6 || pdu[5] !== pdu.readUInt16BE(3) * 2)) return socket.destroy()
       if (unitId !== UNIT_ID && unitId !== 0xff) {
         log(`  ! unitId=${unitId} 不匹配(期望 ${UNIT_ID}),忽略`)
       } else {
@@ -172,9 +176,30 @@ const server = net.createServer((socket) => {
 
   socket.on('error', (err) => log(`连接错误: ${err.message}`))
   socket.on('close', () => log(`连接断开: ${socket.remoteAddress}:${socket.remotePort}`))
-})
+}
 
-server.listen(PORT, HOST, () => {
+if (reverse) {
+  const text = process.argv[3] ?? ''
+  if (!text.trim() || Buffer.byteLength(text) < 2 || Buffer.byteLength(text) > 128) {
+    throw new Error('请提供 2–128 字节文本心跳，例如 --connect GW01')
+  }
+  function connect() {
+    const socket = net.createConnection(PORT, HOST)
+    let timer
+    socket.once('connect', () => {
+      serve(socket)
+      socket.write(text)
+      timer = setInterval(() => socket.write(text), 3000)
+    })
+    socket.once('error', err => { if (!timer) log(err.message) })
+    socket.once('close', () => {
+      clearInterval(timer)
+      log('3 秒后重连')
+      setTimeout(connect, 3000)
+    })
+  }
+  connect()
+} else net.createServer(serve).listen(PORT, HOST, () => {
   log(`Modbus TCP 从站模拟器已启动: ${HOST}:${PORT} unitId=${UNIT_ID}`)
   log(`寄存器布局: [0-1]=FLOAT32温度(随机游走20~30) [2]=UINT16湿度x10 [4-5]=INT32(-15) [6-7]=UINT32(4000000000)`)
   log(`支持 FC01/02/03/04 读,FC05/06/16 写(写操作打印日志)`)

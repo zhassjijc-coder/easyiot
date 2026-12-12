@@ -30,7 +30,7 @@ class DeviceMutationTest {
     private final TelemetryStorage telemetry = mock(TelemetryStorage.class);
     private final DeviceService service = new DeviceService(devices, products, telemetry, state,
             commands, mock(ModbusCommandService.class), channels, mock(IotChannelMapper.class), mock(IotGatewayMapper.class),
-            new ObjectMapper(), mock(EmbeddedMqttBroker.class), push);
+            new ObjectMapper(), mock(EmbeddedMqttBroker.class), push, mock(com.easyiot.modbus.ModbusTcpServer.class));
 
     @AfterEach
     void cleanupTransaction() {

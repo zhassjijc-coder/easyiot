@@ -18,6 +18,7 @@ import com.easyiot.mapper.DeviceMapper;
 import com.easyiot.mapper.IotChannelMapper;
 import com.easyiot.mapper.IotGatewayMapper;
 import com.easyiot.telemetry.TelemetryStorage;
+import com.easyiot.modbus.ModbusTcpServer;
 import com.easyiot.modbus.ModbusCommandService;
 import com.easyiot.modbus.ModbusPointMapping;
 import com.easyiot.mqtt.CommandService;
@@ -57,6 +58,7 @@ public class DeviceService {
     private final ObjectMapper objectMapper;
     private final EmbeddedMqttBroker embeddedMqttBroker;
     private final RealtimePushService pushService;
+    private final ModbusTcpServer modbusServer;
 
     public PageVO<Device> page(long page, long size, Long productId, String keyword, String status) {
         RequestValidation.page(page, size);
@@ -252,10 +254,14 @@ public class DeviceService {
             IotGateway gateway = gatewayMapper.selectById(channel.getGatewayId());
             if (gateway != null && Boolean.TRUE.equals(gateway.getEnabled())) {
                 hydrateGatewayConfig(gateway);
-                if ("MODBUS_TCP".equalsIgnoreCase(gateway.getProtocol())) {
+                if (IotGateway.isModbus(gateway.getProtocol())) {
                     List<ModbusPointMapping> mappings = ModbusGatewayTask.parsePoints(objectMapper, channel);
                     if (mappings.isEmpty()) {
                         throw new BizException("通道未配置 Modbus 点位,无法下发命令");
+                    }
+                    if (IotGateway.SERVER.equals(gateway.getProtocol())) {
+                        return modbusCommandService.sendCommand(device.getSn(), modbusServer.requireClient(gateway),
+                                ModbusGatewayTask.unitId(gateway), mappings, command, params);
                     }
                     return modbusCommandService.sendCommand(device.getSn(),
                             ModbusGatewayTask.host(gateway), ModbusGatewayTask.port(gateway),
@@ -277,7 +283,7 @@ public class DeviceService {
             throw new BizException("设备绑定的网关已禁用或协议无效，无法下发命令");
         }
         Product product = productService.requireBySn(device.getProductId());
-        if ("MODBUS_TCP".equalsIgnoreCase(product.getProtocol())) {
+        if (IotGateway.isModbus(product.getProtocol())) {
             throw new BizException("设备未绑定 MODBUS_TCP 网关通道,无法下发 Modbus 命令");
         }
         return Map.of("messageId", commandService.sendCommand(device.getSn(), command, params));

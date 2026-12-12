@@ -77,6 +77,8 @@ services:
       IOT_TDENGINE_KEEP_DAYS: ${IOT_TDENGINE_KEEP_DAYS:-365}
       SERVER_PORT: 8080
       IOT_MQTT_PORT: 1883
+      IOT_MODBUS_SERVER_HOST: 0.0.0.0
+      IOT_MODBUS_SERVER_PORT: 15021
       IOT_MQTT_DATA_PATH: /app/data/mqtt
       IOT_JWT_SECRET: ${IOT_JWT_SECRET:?Set IOT_JWT_SECRET to at least 32 random bytes}
       IOT_SIMULATOR_ENABLED: ${IOT_SIMULATOR_ENABLED:-false}
@@ -96,6 +98,7 @@ services:
       - "${EASYIOT_API_BIND:-127.0.0.1}:${EASYIOT_API_PORT:-8080}:8080"
       # 内部固定 1883；只改变宿主机端口，避免与内置网关配置不一致。
       - "${EASYIOT_MQTT_BIND:-127.0.0.1}:${EASYIOT_MQTT_PORT:-1883}:1883"
+      - "${EASYIOT_MODBUS_SERVER_BIND:-127.0.0.1}:${EASYIOT_MODBUS_SERVER_PORT:-15021}:15021"
     healthcheck:
       # 401 表示受保护的 HTTP 接口已启动；完整数据库/协议验收使用 smoke 脚本。
       test: ["CMD-SHELL", "test \"$$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:8080/api/auth/me)\" = 401"]

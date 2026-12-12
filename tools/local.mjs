@@ -11,7 +11,7 @@ import { checkLocalTdengine } from './lib/local-tdengine.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cache = path.join(root, 'deploy/.cache/local')
 const args = process.argv.slice(2)
-const help = 'Usage: node tools/local.mjs [doctor|start|check] [--offline] [--skip-build]\nstart: install dependencies, test/build, start Java + Vite + Modbus; Ctrl+C stops owned children.\n--offline: use existing Maven/npm caches; --skip-build: reuse prepared JAR/dependencies without regression/build.\nConfig: EASYIOT_LOCAL_DB, EASYIOT_LOCAL_MYSQL_HOST/PORT/USERNAME/PASSWORD, EASYIOT_LOCAL_HTTP_PORT/WEB_PORT/MQTT_PORT.\nTelemetry: EASYIOT_LOCAL_TELEMETRY_STORE=mysql (local compatibility default) or tdengine.\nTDengine: EASYIOT_LOCAL_TDENGINE_URL/DATABASE/USERNAME/PASSWORD (default http://127.0.0.1:6041, easyiot_local_ts, root/taosdata).\nDefaults: easyiot_local, MySQL 127.0.0.1:3306 root/root, HTTP 8080, Web 5173, MQTT 1883, Modbus 15020.'
+const help = 'Usage: node tools/local.mjs [doctor|start|check] [--offline] [--skip-build]\nstart: install dependencies, test/build, start Java + Vite + Modbus; Ctrl+C stops owned children.\n--offline: use existing Maven/npm caches; --skip-build: reuse prepared JAR/dependencies without regression/build.\nConfig: EASYIOT_LOCAL_DB, EASYIOT_LOCAL_MYSQL_HOST/PORT/USERNAME/PASSWORD, EASYIOT_LOCAL_HTTP_PORT/WEB_PORT/MQTT_PORT.\nTelemetry: EASYIOT_LOCAL_TELEMETRY_STORE=mysql (local compatibility default) or tdengine.\nTDengine: EASYIOT_LOCAL_TDENGINE_URL/DATABASE/USERNAME/PASSWORD (default http://127.0.0.1:6041, easyiot_local_ts, root/taosdata).\nDefaults: easyiot_local, MySQL 127.0.0.1:3306 root/root, HTTP 8080, Web 5173, MQTT 1883, Modbus simulator 15020, Modbus server 15021 (EASYIOT_LOCAL_MODBUS_SERVER_PORT).'
 if (args.includes('--help')) { console.log(help); process.exit(0) }
 const command = args[0] && !args[0].startsWith('-') ? args.shift() : 'start'
 if (!['doctor', 'start', 'check'].includes(command) || args.some(a => !['--offline', '--skip-build'].includes(a))) {
@@ -72,7 +72,7 @@ async function preflight(config) {
     console.log(`PASS TDengine REST authentication; telemetry database: ${config.tdengineDatabase}`)
   }
   console.log(`Telemetry store: ${config.telemetryStore}${config.telemetryStore === 'mysql' ? ' (local compatibility mode; Compose uses TDengine by default)' : ' (MySQL business data + TDengine telemetry)'}`)
-  for (const port of [config.httpPort, config.webPort, config.mqttPort, config.modbusPort]) await freePort(port)
+  for (const port of [config.httpPort, config.webPort, config.mqttPort, config.modbusPort, config.modbusServerPort]) await freePort(port)
   console.log('PASS HTTP, Web, MQTT and Modbus ports are available')
   console.log(`Local database: ${config.database}; existing databases are never reset or deleted`)
 }

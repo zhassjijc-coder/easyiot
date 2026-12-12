@@ -110,6 +110,8 @@ IOT_JWT_SECRET=${jwt_secret}
 IOT_SIMULATOR_ENABLED=false
 IOT_DEMO_DATA_ENABLED=false
 IOT_MQTT_PORT=1883
+IOT_MODBUS_SERVER_HOST=127.0.0.1
+IOT_MODBUS_SERVER_PORT=15021
 IOT_MQTT_DATA_PATH=/var/lib/easyiot/mqtt
 LOG_HOME=/var/log/easyiot
 TZ=Asia/Shanghai
@@ -238,6 +240,8 @@ sudo ufw status verbose
 # MQTT 仅按设备来源放行，例如以下命令须替换为实际设备网段：
 # sudo ufw allow from <device-cidr> to any port 1883 proto tcp
 ```
+
+[Modbus TCP 服务端](MODBUS.md) 在启用对应网关后监听。远程设备接入时，将 `IOT_MODBUS_SERVER_HOST` 改为服务器 VPN 地址，重启后端并只允许设备网段访问 TCP 15021。客户端模式无需开放此入站端口。
 
 内嵌 MQTT 监听 `0.0.0.0:1883` 且默认匿名访问，应限制设备网络来源。若在同机安装 EMQX，不能让两者都占用 1883；按照 [EMQX 指南](./DEPLOY_EMQX.md) 区分监听端口与网关目标。3306 不应直接面向公网，8080 已限定本机访问。
 

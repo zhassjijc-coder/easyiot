@@ -62,7 +62,7 @@ public class ChannelService {
         channel.setUpdatedAt(now);
         channel.setPointsJson(channel.getPoints() != null ? channel.getPoints().toString() : "[]");
         channelMapper.insert(channel);
-        runtimeManager.restartIfRunning(gatewayId);
+        runtimeManager.channelsChanged(gatewayId);
         return getById(channel.getId());
     }
 
@@ -85,14 +85,14 @@ public class ChannelService {
         validate(exists, requireGateway(exists.getGatewayId()));
         exists.setUpdatedAt(System.currentTimeMillis());
         channelMapper.updateById(exists);
-        runtimeManager.restartIfRunning(exists.getGatewayId());
+        runtimeManager.channelsChanged(exists.getGatewayId());
         return getById(id);
     }
 
     public void delete(Long id) {
         IotChannel exists = require(id);
         channelMapper.deleteById(id);
-        runtimeManager.restartIfRunning(exists.getGatewayId());
+        runtimeManager.channelsChanged(exists.getGatewayId());
     }
 
     /**
@@ -141,7 +141,7 @@ public class ChannelService {
                 throw new BizException("通道点位 propertyKey 不能为空且最多 64 个字符");
             }
             if (!keys.add(key.textValue())) throw new BizException("通道点位 propertyKey 不能重复");
-            if ("MODBUS_TCP".equalsIgnoreCase(gateway.getProtocol())) {
+            if (IotGateway.isModbus(gateway.getProtocol())) {
                 ModbusPointValidation.validate(point);
             } else if ("MQTT".equalsIgnoreCase(gateway.getProtocol())) {
                 JsonNode path = point.get("path"), type = point.get("dataType");

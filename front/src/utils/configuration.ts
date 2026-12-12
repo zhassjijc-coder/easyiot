@@ -1,4 +1,24 @@
-import type { IotChannel, ModbusChannelPoint, ProductProperty } from '@/types'
+import type { ProductProtocol, IotChannel, ModbusChannelPoint, ProductProperty } from '@/types'
+
+export const PROTOCOL_OPTIONS: { value: ProductProtocol; label: string }[] = [
+  { value: 'MQTT', label: 'MQTT' },
+  { value: 'MODBUS_TCP_SERVER', label: 'Modbus TCP（系统作为服务端）' },
+  { value: 'MODBUS_TCP', label: 'Modbus TCP（系统作为客户端）' },
+]
+
+export function isModbusProtocol(protocol?: string) {
+  return protocol === 'MODBUS_TCP' || protocol === 'MODBUS_TCP_SERVER'
+}
+
+export function protocolLabel(protocol?: string) {
+  return protocol === 'MODBUS_TCP_SERVER' ? 'Modbus 服务端' : protocol === 'MODBUS_TCP' ? 'Modbus 客户端' : 'MQTT'
+}
+
+export function validHeartbeat(value: string, format: 'TEXT' | 'HEX' = 'TEXT') {
+  if (format === 'HEX') return /^(?:[0-9a-f]{2}){2,128}$/i.test(value.replace(/ /g, ''))
+  const length = new TextEncoder().encode(value).length
+  return !!value.trim() && length >= 2 && length <= 128
+}
 
 function validateModbus(point: Partial<ModbusChannelPoint>) {
   if (![1, 2, 3, 4].includes(point.functionCode!) || !Number.isInteger(point.registerAddress)
@@ -23,14 +43,14 @@ export function normalizeProductProperties(properties: ProductProperty[]): Produ
   })
 }
 
-export function normalizeChannelPoints(points: IotChannel['points'], protocol: 'MQTT' | 'MODBUS_TCP'): IotChannel['points'] {
+export function normalizeChannelPoints(points: IotChannel['points'], protocol: ProductProtocol): IotChannel['points'] {
   const keys = new Set<string>()
   return points.map(point => {
     const key = point.propertyKey.trim()
     if (!key || key.length > 64) throw new Error('点位属性 Key 不能为空且不能超过 64 个字符')
     if (keys.has(key)) throw new Error(`点位属性 Key 重复：${key}`)
     keys.add(key)
-    if (protocol === 'MODBUS_TCP') {
+    if (isModbusProtocol(protocol)) {
       validateModbus(point as ModbusChannelPoint)
       return { ...point, propertyKey: key }
     }

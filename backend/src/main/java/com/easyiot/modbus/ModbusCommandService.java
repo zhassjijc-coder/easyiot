@@ -16,7 +16,7 @@ import java.util.UUID;
  * command=setProperty 且 params 为 {propertyKey: value} 时,按点位映射写寄存器
  * (BOOLEAN→FC05 写线圈;数值→FC06 单寄存器 / FC16 多寄存器,按 modbusDataType 编码,
  * 含字节序与 scale 反向)。无映射、只读点位或不支持的命令明确返回错误。
- * ModbusTcpClient 按需连接、用完即关。连接参数来自网关 config,点位来自通道 points。
+ * 主动连接用完即关，反向连接由网关持有并与轮询任务共用。
  */
 @Slf4j
 @Service
@@ -40,14 +40,24 @@ public class ModbusCommandService {
     public Map<String, Object> sendCommand(String sn, String host, int port, int unitId,
                                          List<ModbusPointMapping> mappings,
                                          String command, Map<String, Object> params, int timeoutMs) {
+        try (ModbusTcpClient client = new ModbusTcpClient(host, port, timeoutMs)) {
+            return sendCommand(sn, client, unitId, mappings, command, params);
+        }
+    }
+
+    public Map<String, Object> sendCommand(String sn, ModbusTcpClient client, int unitId,
+                                           List<ModbusPointMapping> mappings, String command, Map<String, Object> params) {
         String messageId = UUID.randomUUID().toString().replace("-", "");
         if (!"setProperty".equals(command)) throw new BizException("Modbus 仅支持 setProperty 点位写入命令");
-        writeProperties(sn, host, port, unitId, mappings, params, timeoutMs);
+        // Keep bit read-modify-write and multi-point commands atomic relative to other requests.
+        synchronized (client) {
+            writeProperties(sn, client, unitId, mappings, params);
+        }
         return Map.of("messageId", messageId);
     }
 
-    private void writeProperties(String sn, String host, int port, int unitId,
-                                 List<ModbusPointMapping> mappings, Map<String, Object> params, int timeoutMs) {
+    private void writeProperties(String sn, ModbusTcpClient client, int unitId,
+                                 List<ModbusPointMapping> mappings, Map<String, Object> params) {
         if (params == null || params.isEmpty()) {
             throw new BizException("Modbus setProperty 参数不能为空");
         }
@@ -91,7 +101,7 @@ public class ModbusCommandService {
             // Prepare every request before network I/O: an invalid later property cannot partially apply an earlier one.
             writable.add(new WriteRequest(mapping, value, words));
         }
-        try (ModbusTcpClient client = new ModbusTcpClient(host, port, timeoutMs)) {
+        try {
             for (WriteRequest request : writable) {
                 ModbusPointMapping mapping = request.mapping();
                 Object value = request.value();
@@ -123,7 +133,7 @@ public class ModbusCommandService {
             }
         } catch (IOException e) {
             log.error("modbus setProperty failed: device={} - {}", sn, e.getMessage());
-            throw new IllegalStateException("Modbus 写入失败: " + e.getMessage(), e);
+            throw new BizException(503, "Modbus 写入未确认，请先核对设备状态。 " + e.getMessage());
         }
     }
 

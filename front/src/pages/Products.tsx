@@ -31,18 +31,13 @@ import type {
   ProductProtocol,
 } from '@/types'
 import { DATA_TYPE_TEXT, fmtTime } from '@/utils/format'
-import { normalizeProductProperties } from '@/utils/configuration'
+import { normalizeProductProperties, PROTOCOL_OPTIONS, isModbusProtocol, protocolLabel } from '@/utils/configuration'
 
 const DATA_TYPE_OPTIONS: { value: DataType; label: string }[] = [
   { value: 'NUMBER', label: '数值 (NUMBER)' },
   { value: 'BOOLEAN', label: '布尔 (BOOLEAN)' },
   { value: 'STRING', label: '字符串 (STRING)' },
   { value: 'ENUM', label: '枚举 (ENUM)' },
-]
-
-const PROTOCOL_OPTIONS: { value: ProductProtocol; label: string }[] = [
-  { value: 'MQTT', label: 'MQTT' },
-  { value: 'MODBUS_TCP', label: 'Modbus TCP' },
 ]
 
 const MODBUS_FC_OPTIONS: { value: ModbusFunctionCode; label: string }[] = [
@@ -210,7 +205,7 @@ export default function Products() {
     setProperties((prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)))
   }
 
-  const isModbus = propsProduct?.protocol === 'MODBUS_TCP'
+  const isModbus = isModbusProtocol(propsProduct?.protocol)
 
   const columns = [
     { title: 'ID', dataIndex: 'id', width: 70 },
@@ -220,9 +215,8 @@ export default function Products() {
     {
       title: '接入协议',
       dataIndex: 'protocol',
-      width: 110,
-      render: (v?: string) =>
-        v === 'MODBUS_TCP' ? <Tag color="orange">Modbus TCP</Tag> : <Tag color="blue">MQTT</Tag>,
+      width: 138,
+      render: (v?: string) => <Tag color={v === 'MODBUS_TCP_SERVER' ? 'cyan' : isModbusProtocol(v) ? 'orange' : 'blue'}>{protocolLabel(v)}</Tag>,
     },
     {
       title: '物模型属性',

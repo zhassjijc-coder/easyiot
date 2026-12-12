@@ -7,6 +7,7 @@ import com.easyiot.entity.IotGateway;
 import com.easyiot.mapper.IotChannelMapper;
 import com.easyiot.mapper.IotGatewayMapper;
 import com.easyiot.mqtt.EmbeddedMqttBroker;
+import com.easyiot.modbus.ModbusTcpServer;
 import com.easyiot.service.IngestService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -49,8 +50,9 @@ public class GatewayRuntimeManager {
     private final IngestService ingestService;
     private final ObjectMapper objectMapper;
     private final EmbeddedMqttBroker embeddedMqttBroker;
+    private final ModbusTcpServer modbusServer;
 
-    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2, r -> {
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4, r -> {
         Thread t = new Thread(r, "gateway-runtime");
         t.setDaemon(true);
         return t;
@@ -62,7 +64,8 @@ public class GatewayRuntimeManager {
     @Autowired
     public GatewayRuntimeManager(IotGatewayMapper gatewayMapper, IotChannelMapper channelMapper,
                                  IngestService ingestService, ObjectMapper objectMapper,
-                                 EmbeddedMqttBroker embeddedMqttBroker) {
+                                 EmbeddedMqttBroker embeddedMqttBroker, ModbusTcpServer modbusServer) {
+        this.modbusServer = modbusServer;
         this.gatewayMapper = gatewayMapper;
         this.channelMapper = channelMapper;
         this.ingestService = ingestService;
@@ -101,30 +104,37 @@ public class GatewayRuntimeManager {
     // ============ 生命周期 ============
 
     /**
-     * 启动网关(先停止旧任务,再按协议新建)
+     * 启动操作幂等，重复点击不能中断正在连接的 MQTT 客户端或设备长连接。
      */
     public synchronized void start(Long gatewayId) {
+        if (!isRunning(gatewayId)) startOrReplace(gatewayId);
+    }
+
+    private void startOrReplace(Long gatewayId) {
         IotGateway gateway = requireGateway(gatewayId);
+        if (!Boolean.TRUE.equals(gateway.getEnabled())) return;
         stopInternal(gatewayId, false);
         GatewayRuntime runtime = runtimes.computeIfAbsent(gatewayId, GatewayRuntime::new);
         syncChannelStates(gateway, runtime);
         try {
-            if ("MODBUS_TCP".equalsIgnoreCase(gateway.getProtocol())) {
+            if (IotGateway.isModbus(gateway.getProtocol())) {
                 long interval = ModbusGatewayTask.pollIntervalMs(gateway);
                 ModbusGatewayTask task = new ModbusGatewayTask(gateway, objectMapper, ingestService, this);
+                if (IotGateway.SERVER.equals(gateway.getProtocol())) task.listen(modbusServer);
                 runtime.setModbusTask(task);
                 runtime.markRunning();
                 runtime.setPollTask(scheduler.scheduleWithFixedDelay(() -> {
                     try {
-                        task.poll(enabledChannels(gatewayId));
+                        if (!task.ready()) return;
+                        var channels = enabledChannels(gatewayId);
+                        if (!channels.isEmpty() && runtime.getModbusTask() == task) task.poll(channels);
                     } catch (Exception e) {
                         log.warn("gateway {} poll error: {}", gatewayId, e.getMessage());
                     }
                 }, 0, interval, TimeUnit.MILLISECONDS));
                 persistStatus(gatewayId, runtime, "modbus poll task started, interval=" + interval + "ms");
-                log.info("gateway {} ({}) started, host={}:{}, pollInterval={}ms",
-                        gatewayId, gateway.getName(), ModbusGatewayTask.host(gateway),
-                        ModbusGatewayTask.port(gateway), interval);
+                log.info("gateway {} ({}) started, protocol={}, pollInterval={}ms",
+                        gatewayId, gateway.getName(), gateway.getProtocol(), interval);
             } else if ("MQTT".equalsIgnoreCase(gateway.getProtocol())) {
                 MqttGatewayTask task = createMqttTask(gateway);
                 task.markSelfTargeted(embeddedMqttBroker.getPort());
@@ -176,9 +186,11 @@ public class GatewayRuntimeManager {
         GatewayRuntime runtime = runtimes.get(gatewayId);
         if (runtime != null) {
             synchronized (runtime) {
+                boolean reverse = runtime.getModbusTask() != null && runtime.getModbusTask().isReverse();
                 runtime.markStopped();
                 runtime.cancelPollTask();
                 runtime.shutdownMqtt();
+                if (reverse) offline(gatewayId);
                 if (persist) {
                     persistStatus(gatewayId, runtime, null);
                     log.info("gateway {} stopped", gatewayId);
@@ -201,7 +213,35 @@ public class GatewayRuntimeManager {
             return;
         }
         if (running) {
-            start(gatewayId);
+            startOrReplace(gatewayId);
+        }
+    }
+
+    /** Channel changes are picked up on the next poll without disconnecting the remote DTU. */
+    public synchronized void channelsChanged(Long id) {
+        GatewayRuntime runtime = runtimes.get(id);
+        if (runtime != null && runtime.getModbusTask() != null && runtime.getModbusTask().isReverse()) {
+            synchronized (runtime) {
+                syncChannelStates(requireGateway(id), runtime);
+            }
+        } else {
+            restartIfRunning(id);
+        }
+    }
+
+    void disconnected(Long id, ModbusGatewayTask task) {
+        scheduler.execute(() -> withCurrentTask(id, task, runtime -> {
+            if (!task.ready()) offline(id);
+        }));
+    }
+
+    private void offline(Long id) {
+        for (var channel : enabledChannels(id)) {
+            try {
+                ingestService.deviceOffline(channel.getDeviceSn());
+            } catch (Exception e) {
+                log.warn("gateway {} failed to mark channel {} offline", id, channel.getId(), e);
+            }
         }
     }
 
@@ -238,8 +278,17 @@ public class GatewayRuntimeManager {
             info.put("failCount", 0);
             info.put("channels", List.of());
         }
+        if (IotGateway.SERVER.equals(gateway.getProtocol())) modbusServer.describe(gateway, info);
         result.put("runtimeInfo", info);
         return result;
+    }
+
+    public void describeConnection(IotGateway gateway) {
+        if (IotGateway.SERVER.equals(gateway.getProtocol())) {
+            Map<String, Object> info = new LinkedHashMap<>();
+            modbusServer.describe(gateway, info);
+            gateway.setConnection(info);
+        }
     }
 
     public boolean isRunning(Long gatewayId) {

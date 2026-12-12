@@ -72,7 +72,7 @@ public class TelemetrySimulator {
             return;
         }
         // MODBUS_TCP 产品设备由网关轮询采集,模拟器不生成(否则会覆盖真实读数并干扰离线判定)
-        if ("MODBUS_TCP".equalsIgnoreCase(product.getProtocol())) {
+        if (com.easyiot.entity.IotGateway.isModbus(product.getProtocol())) {
             return;
         }
         JsonNode properties;

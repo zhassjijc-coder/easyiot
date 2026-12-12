@@ -37,7 +37,7 @@ class ChannelServiceTest {
         channel("MQTT"); body.setName("Valid"); body.setPoints(json.readTree("{}"));
         assertThatThrownBy(() -> service.update(2L, body)).isInstanceOf(BizException.class);
         verify(channels, never()).updateById(any(IotChannel.class));
-        verify(runtime, never()).restartIfRunning(anyLong());
+        verify(runtime, never()).channelsChanged(anyLong());
     }
 
     @Test void updatedPointsAreReturnedAndPersistedWithTheSameContent() throws Exception {
@@ -47,7 +47,7 @@ class ChannelServiceTest {
         IotChannel result = service.update(2L, body);
         assertThat(result.getPoints()).isEqualTo(body.getPoints());
         assertThat(json.readTree(result.getPointsJson())).isEqualTo(body.getPoints());
-        verify(runtime).restartIfRunning(1L);
+        verify(runtime).channelsChanged(1L);
     }
 
     @Test void duplicateKeysAndUnreadableModbusMappingsCannotBeSaved() throws Exception {

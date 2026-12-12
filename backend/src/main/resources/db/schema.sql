@@ -156,7 +156,7 @@ SET @easyiot_ddl = IF(
     EXISTS(SELECT 1 FROM information_schema.columns
            WHERE table_schema = DATABASE() AND table_name = 'iot_product' AND column_name = 'protocol'),
     'SELECT 1',
-    'ALTER TABLE iot_product ADD COLUMN protocol VARCHAR(20) NOT NULL DEFAULT ''MQTT'' COMMENT ''接入协议: MQTT | MODBUS_TCP'''
+    'ALTER TABLE iot_product ADD COLUMN protocol VARCHAR(20) NOT NULL DEFAULT ''MQTT'' COMMENT ''接入协议: MQTT | MODBUS_TCP | MODBUS_TCP_SERVER'''
 );
 PREPARE easyiot_migration FROM @easyiot_ddl;
 EXECUTE easyiot_migration;
@@ -206,7 +206,7 @@ DEALLOCATE PREPARE easyiot_migration;
 CREATE TABLE IF NOT EXISTS iot_gateway (
     id         BIGINT       NOT NULL AUTO_INCREMENT,
     name       VARCHAR(128) NOT NULL,
-    protocol   VARCHAR(20)  NOT NULL DEFAULT 'MQTT' COMMENT '接入协议: MODBUS_TCP | MQTT',
+    protocol   VARCHAR(20)  NOT NULL DEFAULT 'MQTT' COMMENT '接入协议: MODBUS_TCP | MODBUS_TCP_SERVER | MQTT',
     config     JSON         DEFAULT NULL COMMENT '协议配置 JSON(按协议字段不同)',
     status     VARCHAR(20)  NOT NULL DEFAULT 'STOPPED' COMMENT '运行状态: STOPPED/RUNNING/ERROR',
     last_error VARCHAR(512) DEFAULT NULL COMMENT '最近一次错误信息',
@@ -215,6 +215,17 @@ CREATE TABLE IF NOT EXISTS iot_gateway (
     updated_at BIGINT       DEFAULT NULL,
     PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '网关表(接入层:协议+协议配置)';
+
+-- 云端反向连接网关。普通网关编码为 NULL，允许多行；设备编码区分大小写。
+SET @easyiot_ddl = IF(
+    EXISTS(SELECT 1 FROM information_schema.columns
+           WHERE table_schema = DATABASE() AND table_name = 'iot_gateway' AND column_name = 'reverse_code'),
+    'SELECT 1',
+    'ALTER TABLE iot_gateway ADD COLUMN reverse_code VARCHAR(256) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL, ADD UNIQUE KEY uk_gateway_reverse_code (reverse_code)'
+);
+PREPARE easyiot_migration FROM @easyiot_ddl;
+EXECUTE easyiot_migration;
+DEALLOCATE PREPARE easyiot_migration;
 
 CREATE TABLE IF NOT EXISTS iot_channel (
     id         BIGINT       NOT NULL AUTO_INCREMENT,

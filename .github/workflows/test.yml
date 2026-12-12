@@ -19,7 +19,7 @@ jobs:
         image: tdengine/tsdb:3.3.8.8
         env:
           TAOS_FQDN: tdengine
-          TAOS_ROOT_PASSWORD: easyiot-ci-tdengine-password
+          TAOS_ROOT_PASSWORD: EasyIoT_Test9x7
           TAOS_DISABLE_KEEPER: '1'
           TAOS_DISABLE_EXPLORER: '1'
           TAOS_DISABLE_TAOSX: '1'
@@ -27,7 +27,7 @@ jobs:
         ports: [6041:6041]
         options: >-
           --hostname tdengine
-          --health-cmd="curl -fsS -u root:easyiot-ci-tdengine-password --data-binary 'SELECT status FROM information_schema.ins_dnodes' http://127.0.0.1:6041/rest/sql | grep -q ready"
+          --health-cmd="curl -fsS -u root:EasyIoT_Test9x7 --data-binary 'SELECT status FROM information_schema.ins_dnodes' http://127.0.0.1:6041/rest/sql | grep -q ready"
           --health-interval=10s --health-timeout=5s --health-retries=30
     steps:
       - uses: actions/checkout@v4
@@ -53,4 +53,4 @@ jobs:
         env:
           IOT_TDENGINE_URL: http://127.0.0.1:6041
           IOT_TDENGINE_USERNAME: root
-          IOT_TDENGINE_PASSWORD: easyiot-ci-tdengine-password
+          IOT_TDENGINE_PASSWORD: EasyIoT_Test9x7

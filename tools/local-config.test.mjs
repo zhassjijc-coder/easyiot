@@ -21,6 +21,10 @@ test('local runner cannot select a business database through inherited or explic
 test('local runner rejects invalid and conflicting service ports before starting any process', () => {
   for (const value of ['0', '1023', '65536', '8080x', '8080.1']) assert.throws(() => localConfig({ EASYIOT_LOCAL_HTTP_PORT: value }))
   assert.throws(() => localConfig({ EASYIOT_LOCAL_WEB_PORT: '8080' }), /different/)
+  assert.throws(() => localConfig({ EASYIOT_LOCAL_MODBUS_SERVER_PORT: '15020' }), /different/)
+  const env = localEnvironment(localConfig({}), '.', 'secret', { IOT_MODBUS_SERVER_HOST: '0.0.0.0' })
+  assert.equal(env.IOT_MODBUS_SERVER_HOST, '127.0.0.1')
+  assert.equal(env.IOT_MODBUS_SERVER_PORT, '15021')
   assert.throws(() => localConfig({ EASYIOT_LOCAL_MQTT_PORT: '15020' }), /different/)
 })
 

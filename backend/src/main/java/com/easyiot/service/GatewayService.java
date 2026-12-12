@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,7 +31,7 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class GatewayService {
 
-    private static final Set<String> PROTOCOLS = Set.of("MODBUS_TCP", "MQTT");
+    private static final Set<String> PROTOCOLS = Set.of("MODBUS_TCP", IotGateway.SERVER, "MQTT");
 
     private final IotGatewayMapper gatewayMapper;
     private final IotChannelMapper channelMapper;
@@ -58,7 +60,7 @@ public class GatewayService {
         return hydrate(gateway);
     }
 
-    public IotGateway create(IotGateway gateway) {
+    public synchronized IotGateway create(IotGateway gateway) {
         validate(gateway);
         gateway.setId(null);
         gateway.setStatus("STOPPED");
@@ -82,28 +84,30 @@ public class GatewayService {
         return getById(gateway.getId());
     }
 
-    public IotGateway update(Long id, IotGateway body) {
+    public synchronized IotGateway update(Long id, IotGateway body) {
         IotGateway exists = require(id);
         runtimeManager.hydrateConfig(exists);
         if (body.getName() != null) {
             exists.setName(body.getName());
         }
-        if (body.getProtocol() != null) {
-            exists.setProtocol(body.getProtocol());
+        if (body.getProtocol() != null && !body.getProtocol().equalsIgnoreCase(exists.getProtocol())) {
+            throw new BizException("已创建的网关不能更换协议，请新建网关");
         }
         if (body.getConfig() != null) {
             exists.setConfig(body.getConfig());
-            exists.setConfigJson(body.getConfig().toString());
         }
+        boolean enabling = Boolean.FALSE.equals(exists.getEnabled()) && Boolean.TRUE.equals(body.getEnabled());
         if (body.getEnabled() != null) {
             exists.setEnabled(body.getEnabled());
         }
         validate(exists);
+        exists.setConfigJson(exists.getConfig().toString());
         exists.setUpdatedAt(System.currentTimeMillis());
         gatewayMapper.updateById(exists);
         // 运行中则重启生效;被禁用则停止
         try {
-            runtimeManager.restartIfRunning(id);
+            if (enabling) runtimeManager.start(id);
+            else runtimeManager.restartIfRunning(id);
         } catch (Exception e) {
             log.warn("restart gateway {} after update failed: {}", id, e.getMessage());
         }
@@ -153,7 +157,7 @@ public class GatewayService {
         }
         if (gateway.getName().length() > 128) throw new BizException("网关名称最多 128 个字符");
         if (gateway.getProtocol() == null || !PROTOCOLS.contains(gateway.getProtocol().toUpperCase(Locale.ROOT))) {
-            throw new BizException("网关协议必须是 MODBUS_TCP 或 MQTT");
+            throw new BizException("网关协议必须是 MODBUS_TCP、MODBUS_TCP_SERVER 或 MQTT");
         }
         gateway.setProtocol(gateway.getProtocol().toUpperCase(Locale.ROOT));
         if (gateway.getConfig() == null || !gateway.getConfig().isObject()) {
@@ -169,10 +173,15 @@ public class GatewayService {
                 || gateway.getConfig().get("brokerHost").asText().isBlank())) {
             throw new BizException("MQTT 网关必须配置 brokerHost");
         }
-        if ("MODBUS_TCP".equals(gateway.getProtocol())) {
-            validateInteger(gateway, "port", 1, 65535);
+        if (IotGateway.isModbus(gateway.getProtocol())) {
+            if (IotGateway.SERVER.equals(gateway.getProtocol())) {
+                validateReverse(gateway);
+            } else {
+                if (!gateway.getConfig().hasNonNull("port")) throw new BizException("请填写 Modbus TCP 端口");
+                validateInteger(gateway, "port", 1, 65535);
+            }
             validateInteger(gateway, "unitId", 1, 255);
-            validateInteger(gateway, "pollIntervalMs", 1, Integer.MAX_VALUE);
+            validateInteger(gateway, "pollIntervalMs", IotGateway.SERVER.equals(gateway.getProtocol()) ? 500 : 1, Integer.MAX_VALUE);
             validateInteger(gateway, "timeoutMs", 1, 60000);
         } else {
             validateInteger(gateway, "brokerPort", 1, 65535);
@@ -187,6 +196,31 @@ public class GatewayService {
                 }
             }
         }
+    }
+
+    private void validateReverse(IotGateway gateway) {
+        var config = gateway.getConfig();
+        String heartbeat = config.path("heartbeat").textValue();
+        if (heartbeat == null || heartbeat.isBlank() || heartbeat.length() > 512) throw new BizException("请填写有效的设备心跳内容");
+        String code;
+        switch (config.path("heartbeatFormat").asText("TEXT")) {
+            case "TEXT" -> code = HexFormat.of().formatHex(heartbeat.getBytes(StandardCharsets.UTF_8));
+            case "HEX" -> code = heartbeat.replace(" ", "").toLowerCase(Locale.ROOT);
+            default -> throw new BizException("心跳格式必须是 TEXT 或 HEX");
+        }
+        if (!code.matches("(?:[0-9a-f]{2}){2,128}")) {
+            throw new BizException("心跳必须为 2–128 字节，HEX 请使用完整的十六进制字节");
+        }
+        var query = new LambdaQueryWrapper<IotGateway>().select(IotGateway::getReverseCode)
+                .isNotNull(IotGateway::getReverseCode).ne(gateway.getId() != null, IotGateway::getId, gateway.getId());
+        for (var existing : gatewayMapper.selectList(query)) {
+            String other = existing.getReverseCode();
+            if (code.startsWith(other) || other.startsWith(code)) {
+                throw new BizException("心跳重复或互为前缀，请为每台设备设置唯一的完整心跳");
+            }
+        }
+        gateway.setReverseCode(code);
+        validateInteger(gateway, "heartbeatTimeoutSec", 5, 3600);
     }
 
     private void validateInteger(IotGateway gateway, String key, int min, int max) {
@@ -208,6 +242,7 @@ public class GatewayService {
 
     private IotGateway hydrate(IotGateway gateway) {
         runtimeManager.hydrateConfig(gateway);
+        runtimeManager.describeConnection(gateway);
         return gateway;
     }
 }

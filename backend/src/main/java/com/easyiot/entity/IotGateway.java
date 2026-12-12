@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 /**
@@ -25,12 +26,22 @@ public class IotGateway {
 
     private String name;
 
-    /** 接入协议: MODBUS_TCP | MQTT */
+    /** 接入协议: MODBUS_TCP | MODBUS_TCP_SERVER | MQTT */
     private String protocol;
 
     /** 数据库列 config(JSON 字符串) */
+    @JsonIgnore
     @TableField("config")
     private String configJson;
+
+    @JsonIgnore
+    private String reverseCode;
+
+    public static final String SERVER = "MODBUS_TCP_SERVER";
+
+    public static boolean isModbus(String protocol) {
+        return "MODBUS_TCP".equalsIgnoreCase(protocol) || SERVER.equalsIgnoreCase(protocol);
+    }
 
     /** 运行状态: STOPPED / RUNNING / ERROR */
     private String status;
@@ -47,4 +58,7 @@ public class IotGateway {
     /** 非数据库字段,对外输出已解析的协议配置对象 */
     @TableField(exist = false)
     private JsonNode config;
+
+    @TableField(exist = false)
+    private java.util.Map<String, Object> connection;
 }

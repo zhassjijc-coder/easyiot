@@ -8,7 +8,7 @@ A lightweight IoT platform for device connectivity and visualization. Built with
 
 | Module | Capabilities |
 | --- | --- |
-| Connectivity | MQTT and Modbus TCP; gateways, channels, custom point mappings, and external EMQX integration |
+| Connectivity | MQTT and Modbus TCP (outbound client or inbound TCP server with device heartbeats), gateways, channels, custom point mappings, and external EMQX integration |
 | Products & devices | Product data models, device management, online status, and property commands |
 | Data & alarms | Live telemetry, historical charts, threshold rules, alarm handling, and WebSocket updates |
 | Dashboards & SCADA | Overview lists, drag-and-drop editors, and previews in separate tabs. SCADA offers 24 components, device bindings, and JSON import/export |
@@ -51,7 +51,7 @@ Clone or download the source and run these commands from the project root in Bas
 cp -n backend/.env.example backend/.env
 ```
 
-Edit `backend/.env`. Set `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` to different passwords, set a separate `IOT_TDENGINE_PASSWORD`, and set `IOT_JWT_SECRET` to a random value of at least 32 characters; `openssl rand -hex 32` can generate one. Keep the existing configuration and Compose project name when upgrading.
+Edit `backend/.env`. Set `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` to different passwords, set a separate `IOT_TDENGINE_PASSWORD` (generate with `printf 'Td9_%s\n' "$(openssl rand -hex 24)"`), and set `IOT_JWT_SECRET` to a random value of at least 32 characters; `openssl rand -hex 32` can generate one. Keep the existing configuration and Compose project name when upgrading.
 
 Only the required administrator is created by default. To explore without hardware, set `IOT_DEMO_DATA_ENABLED=true` for one-time demo fixtures, and `IOT_SIMULATOR_ENABLED=true` for simulated telemetry. Modbus acquisition requires a separate real or simulated slave device.
 

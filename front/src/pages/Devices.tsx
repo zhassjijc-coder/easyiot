@@ -1,3 +1,4 @@
+import { isModbusProtocol, protocolLabel } from '@/utils/configuration'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -142,8 +143,8 @@ export default function Devices() {
       render: (v: number, record: Device) => (
         <Space size={4}>
           <span>{productName(v)}</span>
-          {record.product?.protocol === 'MODBUS_TCP' ? (
-            <Tag color="orange">Modbus</Tag>
+          {isModbusProtocol(record.product?.protocol) ? (
+            <Tag color="orange">{protocolLabel(record.product?.protocol)}</Tag>
           ) : (
             <Tag color="blue">MQTT</Tag>
           )}

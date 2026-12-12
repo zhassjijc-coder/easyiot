@@ -20,7 +20,7 @@ export type DataType = 'NUMBER' | 'BOOLEAN' | 'STRING' | 'ENUM'
 export type AlarmOperator = '>' | '<' | '>=' | '<=' | '==' | '!='
 
 /** 产品接入协议 */
-export type ProductProtocol = 'MQTT' | 'MODBUS_TCP'
+export type ProductProtocol = 'MQTT' | 'MODBUS_TCP' | 'MODBUS_TCP_SERVER'
 /** Modbus 功能码(采集读) */
 export type ModbusFunctionCode = 1 | 2 | 3 | 4
 /** Modbus 数据类型 */
@@ -199,6 +199,9 @@ export type GatewayStatus = 'STOPPED' | 'RUNNING' | 'ERROR'
 
 /** MODBUS_TCP 网关协议配置 */
 export interface ModbusGatewayConfig {
+  heartbeat?: string
+  heartbeatFormat?: 'TEXT' | 'HEX'
+  heartbeatTimeoutSec?: number
   host: string
   port: number
   unitId: number
@@ -221,7 +224,8 @@ export interface MqttGatewayConfig {
 export interface IotGateway {
   id: number
   name: string
-  protocol: 'MODBUS_TCP' | 'MQTT'
+  protocol: ProductProtocol
+  connection?: GatewayConnection
   config: Partial<ModbusGatewayConfig & MqttGatewayConfig>
   status?: GatewayStatus
   lastError?: string | null
@@ -269,11 +273,20 @@ export interface GatewayRuntimeChannel {
   lastValue: Record<string, TelemetryValue>
 }
 
+export interface GatewayConnection {
+  listenPort?: number
+  connected?: boolean
+  remoteIp?: string
+  remotePort?: number
+  connectedAt?: number
+  lastHeartbeatAt?: number
+}
+
 /** GET /api/gateways/{id}/runtime */
 export interface GatewayRuntimeInfo {
   status: GatewayStatus
   lastError?: string | null
-  runtimeInfo: {
+  runtimeInfo: GatewayConnection & {
     lastPollAt?: number | null
     successCount: number
     failCount: number

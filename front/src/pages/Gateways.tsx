@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Alert,
   Button,
+  Switch,
   Card,
   Col,
   Descriptions,
@@ -40,12 +42,7 @@ import type {
   MqttChannelPoint,
 } from '@/types'
 import { fmtTime } from '@/utils/format'
-import { normalizeChannelPoints } from '@/utils/configuration'
-
-const PROTOCOL_OPTIONS = [
-  { value: 'MODBUS_TCP', label: 'Modbus TCP' },
-  { value: 'MQTT', label: 'MQTT' },
-]
+import { normalizeChannelPoints, isModbusProtocol, PROTOCOL_OPTIONS, protocolLabel, validHeartbeat } from '@/utils/configuration'
 
 const MODBUS_FC_OPTIONS: { value: ModbusFunctionCode; label: string }[] = [
   { value: 1, label: 'FC01 读线圈' },
@@ -88,7 +85,7 @@ const STATUS_TAG: Record<string, { color: string; text: string }> = {
 }
 
 function isModbusGateway(gw: IotGateway | null) {
-  return gw?.protocol === 'MODBUS_TCP'
+  return isModbusProtocol(gw?.protocol)
 }
 
 function isModbusPoint(point: ModbusChannelPoint | MqttChannelPoint): point is ModbusChannelPoint {
@@ -97,6 +94,11 @@ function isModbusPoint(point: ModbusChannelPoint | MqttChannelPoint): point is M
 
 /** 配置摘要 */
 function configSummary(gw: IotGateway): string {
+  if (gw.protocol === 'MODBUS_TCP_SERVER') {
+    const peer = gw.connection
+    const address = peer?.connected ? `${peer.remoteIp}:${peer.remotePort}` : '未连接'
+    return `${address} · 从站${gw.config.unitId ?? 1} · 轮询 ${gw.config.pollIntervalMs ?? 3000}ms`
+  }
   if (gw.protocol === 'MODBUS_TCP') {
     const c = gw.config
     return `${c.host ?? '-'}:${c.port ?? '-'} · 从站${c.unitId ?? 1} · 轮询 ${c.pollIntervalMs ?? 3000}ms`
@@ -107,7 +109,12 @@ function configSummary(gw: IotGateway): string {
 
 interface GatewayForm {
   name: string
-  protocol: 'MODBUS_TCP' | 'MQTT'
+  protocol: IotGateway['protocol']
+  enabled: boolean
+  heartbeat?: string
+  heartbeatFormat?: 'TEXT' | 'HEX'
+  heartbeatTimeoutSec?: number
+  timeoutMs?: number
   host?: string
   port?: number
   unitId?: number
@@ -122,8 +129,13 @@ interface GatewayForm {
 }
 
 function toFormValues(gw: IotGateway): GatewayForm {
-  if (gw.protocol === 'MODBUS_TCP') {
+  if (isModbusGateway(gw)) {
     return {
+      enabled: gw.enabled,
+      heartbeat: gw.config.heartbeat,
+      heartbeatFormat: gw.config.heartbeatFormat ?? 'TEXT',
+      heartbeatTimeoutSec: gw.config.heartbeatTimeoutSec ?? 90,
+      timeoutMs: gw.config.timeoutMs ?? 2500,
       name: gw.name,
       protocol: gw.protocol,
       host: gw.config.host,
@@ -135,6 +147,7 @@ function toFormValues(gw: IotGateway): GatewayForm {
   return {
     name: gw.name,
     protocol: gw.protocol,
+    enabled: gw.enabled,
     brokerHost: gw.config.brokerHost,
     brokerPort: gw.config.brokerPort ?? 1883,
     username: gw.config.username ?? '',
@@ -156,7 +169,9 @@ export default function Gateways() {
   const savingRef = useRef(false)
   const [form] = Form.useForm<GatewayForm>()
   const watchedProtocol = Form.useWatch('protocol', form)
-  const formProtocol: 'MODBUS_TCP' | 'MQTT' = watchedProtocol ?? 'MODBUS_TCP'
+  const formProtocol: IotGateway['protocol'] = watchedProtocol ?? 'MODBUS_TCP'
+
+  const heartbeatFormat = Form.useWatch('heartbeatFormat', form) ?? 'TEXT'
 
   // 通道抽屉
   const [channelDrawerOpen, setChannelDrawerOpen] = useState(false)
@@ -181,9 +196,9 @@ export default function Gateways() {
   const listRequest = useRef(0)
   const [busyGateways, setBusyGateways] = useState<number[]>([])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     const request = ++listRequest.current
-    setLoading(true)
+    if (!silent) setLoading(true)
     try {
       const data = await gatewayApi.listAll()
       if (request === listRequest.current) setRecords(data || [])
@@ -197,6 +212,13 @@ export default function Gateways() {
     return () => { listRequest.current++; channelRequest.current++; runtimeRequest.current++ }
   }, [load])
 
+  const watchConnections = records.some(gw => gw.protocol === 'MODBUS_TCP_SERVER' && gw.status !== 'STOPPED')
+  useEffect(() => {
+    if (!watchConnections || loading || modalOpen || runtimeOpen || busyGateways.length) return
+    const timer = window.setInterval(() => { if (!document.hidden) void load(true) }, 5000)
+    return () => window.clearInterval(timer)
+  }, [watchConnections, loading, modalOpen, runtimeOpen, busyGateways.length, load])
+
   // ============ 网关 CRUD ============
 
   const openCreate = () => {
@@ -204,6 +226,10 @@ export default function Gateways() {
     form.resetFields()
     form.setFieldsValue({
       protocol: 'MODBUS_TCP',
+      enabled: true,
+      heartbeatFormat: 'TEXT',
+      heartbeatTimeoutSec: 90,
+      timeoutMs: 2500,
       host: '127.0.0.1',
       port: 502,
       unitId: 1,
@@ -230,34 +256,38 @@ export default function Gateways() {
     if (savingRef.current) return
     savingRef.current = true; setSaving(true)
     try {
-    const values = await form.validateFields()
-    const config =
-      values.protocol === 'MODBUS_TCP'
-        ? {
-            host: values.host,
-            port: values.port ?? 502,
-            unitId: values.unitId ?? 1,
-            pollIntervalMs: values.pollIntervalMs ?? 3000,
-          }
-        : {
-            brokerHost: values.brokerHost,
-            brokerPort: values.brokerPort ?? 1883,
-            username: values.username ?? '',
-            password: values.password ?? '',
-            clientId: values.clientId ?? '',
-            subscribeTopics: (values.subscribeTopics ?? '')
-              .split('\n')
-              .map((t) => t.trim())
-              .filter(Boolean),
-            qos: values.qos ?? 1,
-          }
-    const payload = { name: values.name.trim(), protocol: values.protocol, config: { ...editing?.config, ...config }, enabled: editing?.enabled ?? true }
+      const values = await form.validateFields()
+      const config: IotGateway['config'] =
+        isModbusProtocol(values.protocol)
+          ? {
+              ...(values.protocol === 'MODBUS_TCP_SERVER'
+                ? { heartbeat: values.heartbeat, heartbeatFormat: values.heartbeatFormat ?? 'TEXT', heartbeatTimeoutSec: values.heartbeatTimeoutSec ?? 90 }
+                : { host: values.host?.trim(), port: values.port }),
+              timeoutMs: values.timeoutMs ?? editing?.config.timeoutMs ?? 2500,
+              unitId: values.unitId ?? 1,
+              pollIntervalMs: values.pollIntervalMs ?? 3000,
+            }
+          : {
+              brokerHost: values.brokerHost,
+              brokerPort: values.brokerPort ?? 1883,
+              username: values.username ?? '',
+              password: values.password ?? '',
+              clientId: values.clientId ?? '',
+              subscribeTopics: (values.subscribeTopics ?? '')
+                .split('\n')
+                .map((t) => t.trim())
+                .filter(Boolean),
+              qos: values.qos ?? 1,
+            }
+      const payload = { name: values.name.trim(), protocol: values.protocol, config: { ...editing?.config, ...config }, enabled: values.enabled }
       if (editing) {
-        await gatewayApi.update(editing.id, payload)
-        message.success('更新成功,运行中的网关已重启生效')
+        const updated = await gatewayApi.update(editing.id, payload)
+        if (updated.status === 'ERROR') message.warning(updated.lastError || '网关启动失败')
+        else message.success('网关配置已更新')
       } else {
-        await gatewayApi.create(payload)
-        message.success('网关已创建，运行状态请查看列表')
+        const created = await gatewayApi.create(payload)
+        if (created.status === 'ERROR') message.warning(created.lastError || '网关启动失败')
+        else message.success('网关已创建，运行状态请查看列表')
       }
       setModalOpen(false)
       void load()
@@ -271,6 +301,7 @@ export default function Gateways() {
     if (busyGateways.includes(gw.id)) return
     setBusyGateways(previous => [...previous, gw.id])
     try {
+      listRequest.current++
       const updated = gw.status === 'RUNNING' ? await gatewayApi.stop(gw.id) : await gatewayApi.start(gw.id)
       setRecords(previous => previous.map(record => record.id === updated.id ? updated : record))
       if (updated.status === 'ERROR') message.warning(updated.lastError || '网关启动失败，请查看运行状态')
@@ -333,10 +364,10 @@ export default function Gateways() {
       const payload = { name: values.name.trim(), deviceSn: values.deviceSn.trim(), points: normalized }
       if (editingChannel) {
         await channelApi.update(editingChannel.id, payload)
-        message.success('通道已更新,运行中的网关已重启生效')
+        message.success('通道已更新,下次采集生效')
       } else {
         await channelApi.create(channelGateway.id, payload)
-        message.success('通道已创建,运行中的网关已重启生效')
+        message.success('通道已创建，下次采集生效')
       }
       setChannelModalOpen(false)
       await reloadChannels(channelGateway)
@@ -373,6 +404,19 @@ export default function Gateways() {
     }
   }
 
+  useEffect(() => {
+    if (!runtimeOpen || runtimeGateway?.protocol !== 'MODBUS_TCP_SERVER') return
+    const request = runtimeRequest.current
+    const timer = window.setInterval(async () => {
+      if (document.hidden) return
+      try {
+        const snapshot = await gatewayApi.runtime(runtimeGateway.id)
+        if (request === runtimeRequest.current) setRuntime(snapshot)
+      } catch { window.clearInterval(timer) }
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [runtimeOpen, runtimeGateway])
+
   /** 通道最新值(runtime 接口按通道 id 取) */
   const channelLastValues = useMemo(() => {
     const map = new Map<number, Record<string, unknown>>()
@@ -388,9 +432,8 @@ export default function Gateways() {
     {
       title: '协议',
       dataIndex: 'protocol',
-      width: 110,
-      render: (v: string) =>
-        v === 'MODBUS_TCP' ? <Tag color="orange">Modbus TCP</Tag> : <Tag color="blue">MQTT</Tag>,
+      width: 136,
+      render: (v: string) => <Tag color={v === 'MODBUS_TCP_SERVER' ? 'cyan' : isModbusProtocol(v) ? 'orange' : 'blue'}>{protocolLabel(v)}</Tag>,
     },
     {
       title: '配置摘要',
@@ -402,7 +445,9 @@ export default function Gateways() {
       dataIndex: 'status',
       width: 110,
       render: (v: string, record: IotGateway) => {
-        const tag = STATUS_TAG[v] || { color: 'default', text: v || 'STOPPED' }
+        const tag = v === 'RUNNING' && record.protocol === 'MODBUS_TCP_SERVER'
+          ? record.connection?.connected ? { color: 'success', text: '已连接' } : { color: 'processing', text: '等待心跳' }
+          : STATUS_TAG[v] || { color: 'default', text: v || 'STOPPED' }
         return (
           <Button type="link" size="small" style={{ padding: 0 }} onClick={() => void openRuntime(record)}>
             <Tag color={tag.color} style={{ marginRight: 0 }}>
@@ -531,24 +576,61 @@ export default function Gateways() {
             <Select options={PROTOCOL_OPTIONS} disabled={!!editing} />
           </Form.Item>
 
-          {formProtocol === 'MODBUS_TCP' && (
+          {formProtocol === 'MODBUS_TCP_SERVER' && (
             <>
+              <Alert type="info" showIcon style={{ marginBottom: 16 }}
+                message="设备主动连接平台，平台通过原连接读写寄存器"
+                description="默认 TCP 端口 15021。设备连上后 10 秒内发送首次心跳，之后定期发送相同内容。请使用专网或 VPN。" />
+              <Row gutter={12}>
+                <Col span={8}>
+                  <Form.Item name="heartbeatFormat" label="心跳格式">
+                    <Select options={[{ value: 'TEXT', label: '文本 UTF-8' }, { value: 'HEX', label: '十六进制 HEX' }]} />
+                  </Form.Item>
+                </Col>
+                <Col span={16}>
+                  <Form.Item name="heartbeat" label="设备心跳内容" dependencies={['heartbeatFormat']}
+                    rules={[{ required: true, message: '请输入设备唯一心跳' }, {
+                      validator: (_, value) => !value || validHeartbeat(value, form.getFieldValue('heartbeatFormat'))
+                        ? Promise.resolve() : Promise.reject(new Error('请输入 2–128 字节有效心跳')),
+                    }]}
+                    extra={heartbeatFormat === 'HEX' ? '包含换行时，请一并填写 0D 0A 等字节' : '原样匹配，不自动添加换行。各网关心跳不可互为前缀。'}>
+                    <Input placeholder={heartbeatFormat === 'HEX' ? '47 57 30 31' : '例如 GW01'} />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item name="heartbeatTimeoutSec" label="心跳超时（秒）">
+                    <InputNumber style={{ width: '100%' }} precision={0} min={5} max={3600} />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="timeoutMs" label="读写超时（毫秒）">
+                    <InputNumber style={{ width: '100%' }} precision={0} min={1} max={60000} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </>
+          )}
+          {formProtocol === 'MODBUS_TCP' && (
               <Row gutter={12}>
                 <Col span={12}>
                   <Form.Item
                     name="host"
-                    label="从站地址 (host)"
+                    label="设备 IP / 主机名"
                     rules={[{ required: true, message: '请输入从站 IP/主机名' }]}
                   >
                     <Input placeholder="如:192.168.1.100" />
                   </Form.Item>
                 </Col>
                 <Col span={12}>
-                  <Form.Item name="port" label="端口" initialValue={502}>
-                    <InputNumber style={{ width: '100%' }} min={1} max={65535} />
+                  <Form.Item name="port" label="设备端口" rules={[{ required: true, message: '请输入端口' }]}>
+                    <InputNumber style={{ width: '100%' }} min={1} max={65535} precision={0} />
                   </Form.Item>
                 </Col>
               </Row>
+          )}
+          {isModbusProtocol(formProtocol) && (
               <Row gutter={12}>
                 <Col span={12}>
                   <Form.Item name="unitId" label="从站号 (Unit ID)" initialValue={1}>
@@ -561,7 +643,6 @@ export default function Gateways() {
                   </Form.Item>
                 </Col>
               </Row>
-            </>
           )}
 
           {formProtocol === 'MQTT' && (
@@ -615,6 +696,9 @@ export default function Gateways() {
               </Form.Item>
             </>
           )}
+          <Form.Item name="enabled" label="启用网关" valuePropName="checked" style={{ marginBottom: 0 }}>
+            <Switch />
+          </Form.Item>
         </Form>
       </Modal>
 
@@ -625,8 +709,8 @@ export default function Gateways() {
             <span>通道管理</span>
             <Typography.Text type="secondary">{channelGateway?.name}</Typography.Text>
             {channelGateway && (
-              <Tag color={channelGateway.protocol === 'MODBUS_TCP' ? 'orange' : 'blue'}>
-                {channelGateway.protocol === 'MODBUS_TCP' ? 'Modbus TCP' : 'MQTT'}
+              <Tag color={isModbusGateway(channelGateway) ? 'orange' : 'blue'}>
+                {protocolLabel(channelGateway.protocol)}
               </Tag>
             )}
           </Space>
@@ -875,6 +959,16 @@ export default function Gateways() {
           <Typography.Paragraph type="danger">
             最近错误:{runtime.lastError}
           </Typography.Paragraph>
+        )}
+        {runtime && runtimeGateway?.protocol === 'MODBUS_TCP_SERVER' && (
+          <Descriptions size="small" column={2} bordered items={[
+            { key: 'connected', label: '设备连接', children: <Tag color={runtime.runtimeInfo.connected ? 'success' : 'default'}>{runtime.runtimeInfo.connected ? '在线' : '未连接'}</Tag> },
+            { key: 'listenPort', label: '服务监听端口', children: runtime.runtimeInfo.listenPort },
+            { key: 'remote', label: '来源 IP', children: runtime.runtimeInfo.remoteIp ?? '-' },
+            { key: 'port', label: '来源端口', children: runtime.runtimeInfo.remotePort ?? '-' },
+            { key: 'since', label: '连接时间', children: fmtTime(runtime.runtimeInfo.connectedAt) },
+            { key: 'heartbeat', label: '最近心跳', children: fmtTime(runtime.runtimeInfo.lastHeartbeatAt) },
+          ]} />
         )}
         <Descriptions
           size="small"

@@ -76,6 +76,11 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Netty listener for reverse Modbus TCP connections -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec</artifactId>
+        </dependency>
         <!-- Embedded MQTT Broker -->
         <dependency>
             <groupId>io.moquette</groupId>

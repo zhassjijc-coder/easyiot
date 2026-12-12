@@ -64,6 +64,7 @@ docker compose up -d --force-recreate easyiot web
 | Nginx / 电脑端 / 手机网页 | 80/TCP | 127.0.0.1:8088 | 同源代理 API 和 WebSocket |
 | Java 后端 | 8080/TCP | 127.0.0.1:8080 | 调试接口，公网不必开放 |
 | 内嵌 MQTT | 1883/TCP | 127.0.0.1:1883 | 默认 Broker 为 Moquette，未额外运行 EMQX |
+| Modbus TCP 服务端 | 15021/TCP | 127.0.0.1:15021 | 启用服务端网关后，设备主动连接 |
 | MySQL | 3306/TCP | 不发布 | 业务数据、告警、云组态与遥测待写队列 |
 | TDengine / taosAdapter | 6030 / 6041/TCP | 不发布 | 遥测历史 |
 | GoWVP（可选） | 15123/TCP | 127.0.0.1:15123 | 视频平台管理 |
@@ -266,6 +267,7 @@ docker compose start      # 恢复停止的容器
 | 临时访问网页 | **8088** | TCP | `http://服务器IP:8088` |
 | 正式 HTTPS 访问 | **443** | TCP | 需另外配置 HTTPS，当前 Compose 不会自动提供 |
 | HTTP 跳转/证书申请 | **80** | TCP | 按 HTTPS 方案需要开放 |
+| Modbus TCP 服务端 | **15021** | TCP | 仅限可信设备网段，优先使用 VPN |
 | 公网 MQTT 设备接入 | **1883** | TCP | 仅在设备需要连接时开放，限制来源或配置认证 |
 | 开启 GB28181 视频 | **15060** | TCP、UDP | 摄像头注册及 SIP 信令 |
 | 开启视频 | **20000–20100** | TCP、UDP | 视频媒体与 WebRTC |
@@ -287,6 +289,15 @@ docker compose up -d --force-recreate web
 ```
 
 公网 MQTT 设备还需要将 `EASYIOT_MQTT_BIND` 设置为设备可达的绑定地址，再执行 `docker compose up -d --force-recreate easyiot web`；仅放行安全组端口不会改变本机绑定。
+
+### Modbus TCP 设备主动连接云端
+
+1. 服务器 `.env` 中将 `EASYIOT_MODBUS_SERVER_BIND` 改为服务器 VPN 或内网 IP，`EASYIOT_MODBUS_SERVER_PORT=15021`。默认只允许本机访问。
+2. 在本目录执行 `docker compose config --quiet` 和 `docker compose up -d --build --force-recreate easyiot web`。已有部署同时更新 JAR、网页和所用 Compose 文件，保留原 .env 和数据卷。JAR 启动时自动为网关表补充心跳唯一索引及字段。
+3. 在网关管理新建「Modbus TCP（系统作为服务端）」，填写设备实际心跳（文本或 HEX），再添加通道和点位。所有网关共用端口，心跳须唯一且不能互为前缀。
+4. 设备连到服务器可达 IP 和映射端口，10 秒内发送首次心跳，以后定时发送相同心跳。点击网关状态查看来源 IP、最近心跳和采集结果。设备需通过该连接响应 Modbus TCP 读写。
+
+固定心跳仅用于识别设备，不能提供认证和加密。请勿向全网开放。若由平台主动连接设备，选择客户端模式并填写设备 IP 和端口，无需放行 15021。
 
 **公网视频预览应使用 HTTPS。** MQTT 当前默认匿名接入，不建议将 `1883` 对所有来源开放。云安全组和服务器防火墙也需同步检查，SSH 管理端口按你的实际配置单独放行。
 

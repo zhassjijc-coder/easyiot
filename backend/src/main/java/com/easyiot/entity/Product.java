@@ -26,7 +26,7 @@ public class Product {
 
     private String category;
 
-    /** 接入协议: MQTT(默认) | MODBUS_TCP */
+    /** 接入协议: MQTT(默认) | MODBUS_TCP | MODBUS_TCP_SERVER */
     private String protocol;
 
     private String description;

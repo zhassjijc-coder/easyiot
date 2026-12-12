@@ -1,3 +1,4 @@
+import { isModbusProtocol } from '@/utils/configuration'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
@@ -95,7 +96,7 @@ export default function DeviceDetail() {
       const detail = await deviceApi.detail(deviceId)
       if (request !== deviceRequest.current) return
       setDevice(detail)
-      setCmdCommand(detail.product?.protocol === 'MODBUS_TCP' ? 'setProperty' : 'reboot')
+      setCmdCommand(isModbusProtocol(detail.product?.protocol) ? 'setProperty' : 'reboot')
       setStatus(detail.status)
       const snapshotVersion = useRealtime.getState().captureSnapshot(deviceId)
       try {
@@ -391,7 +392,7 @@ export default function DeviceDetail() {
             value={cmdCommand}
             onChange={(v) => setCmdCommand(v)}
             options={[
-                  ...(device.product?.protocol === 'MODBUS_TCP' ? [] : [{ value: 'reboot', label: 'reboot(重启)' }]),
+                  ...(isModbusProtocol(device.product?.protocol) ? [] : [{ value: 'reboot', label: 'reboot(重启)' }]),
               { value: 'setProperty', label: 'setProperty(设置属性)' },
             ]}
           />
@@ -412,7 +413,7 @@ export default function DeviceDetail() {
             </>
           )}
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {device.product?.protocol === 'MODBUS_TCP' ? '命令将通过绑定的 Modbus 网关写入设备点位。' : `命令将通过 MQTT 发布到 iot/device/${device.sn}/command`}
+            {isModbusProtocol(device.product?.protocol) ? '命令将通过绑定的 Modbus 网关写入设备点位。' : `命令将通过 MQTT 发布到 iot/device/${device.sn}/command`}
           </Typography.Text>
         </Space>
       </Modal>

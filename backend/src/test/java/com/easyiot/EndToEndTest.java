@@ -44,6 +44,71 @@ class EndToEndTest {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private String admin;
 
+    @Test void reverseModbusGatewayPollsWritesAndMarksDisconnect() throws Exception {
+        admin = login("admin", "admin123");
+        long product = api("POST", "/products", Map.of("name", "Reverse", "code", "REVERSE", "protocol", "MODBUS_TCP_SERVER")).path("id").asLong();
+        long device = api("POST", "/devices", Map.of("name", "Reverse meter", "sn", "RT-1", "productId", product)).path("id").asLong();
+        var settings = Map.of("name", "Reverse gateway", "protocol", "MODBUS_TCP_SERVER",
+                "config", Map.of("heartbeat", "47 57 30 31", "heartbeatFormat", "HEX", "pollIntervalMs", 500, "unitId", 7));
+        long id = api("POST", "/gateways", settings).path("id").asLong();
+        String path = "/gateways/" + id;
+        try {
+            for (var heartbeat : List.of("GW01", "GW", "GW0123", "")) {
+                request("POST", "/gateways", Map.of("name", "Conflict", "protocol", "MODBUS_TCP_SERVER",
+                        "config", Map.of("heartbeat", heartbeat)), admin, 400);
+            }
+            JsonNode info = api("GET", path + "/runtime", null).path("runtimeInfo");
+            assertThat(info.path("connected").asBoolean()).isFalse();
+            var command = Map.of("command", "setProperty", "params", Map.of("temperature", 55));
+            try (Socket peer = new Socket("127.0.0.1", info.path("listenPort").asInt())) {
+                peer.setSoTimeout(5000);
+                peer.getOutputStream().write("GW01".getBytes(StandardCharsets.US_ASCII));
+                api("POST", path + "/channels", Map.of("name", "Reverse channel", "deviceSn", "RT-1",
+                        "points", List.of(Map.of("propertyKey", "temperature", "functionCode", 3, "registerAddress", 42, "modbusDataType", "UINT16"))));
+                byte[] poll = peer.getInputStream().readNBytes(12);
+                assertThat(poll[6]).isEqualTo((byte) 7);
+                assertThat(poll[7]).isEqualTo((byte) 3);
+                peer.getOutputStream().write(ModbusTestServer.normalReply(poll));
+                await(() -> jdbc.queryForObject("SELECT COUNT(*) FROM iot_telemetry WHERE device_id=? AND value=42", Integer.class, device) > 0);
+                var snapshot = api("GET", path + "/runtime", null).path("runtimeInfo");
+                assertThat(api("GET", path, null).path("connection").path("connected").asBoolean()).isTrue();
+                assertThat(api("POST", path + "/start", null).path("connection").path("remotePort").asInt()).isEqualTo(peer.getLocalPort());
+                assertThat(snapshot.path("remoteIp").asText()).isEqualTo("127.0.0.1");
+                assertThat(snapshot.path("remotePort").asInt()).isEqualTo(peer.getLocalPort());
+                assertThat(snapshot.path("lastHeartbeatAt").asLong()).isPositive();
+                var result = CompletableFuture.supplyAsync(() -> {
+                    try { return api("POST", "/devices/" + device + "/commands", command); }
+                    catch (Exception e) { throw new CompletionException(e); }
+                });
+                for (int i = 0; i < 6; i++) {
+                    byte[] req = peer.getInputStream().readNBytes(12);
+                    peer.getOutputStream().write(ModbusTestServer.normalReply(req));
+                    if (req[7] == 6) {
+                        assertThat(ModbusTestServer.word(req, 10)).isEqualTo(55);
+                        break;
+                    }
+                }
+                assertThat(result.get(5, TimeUnit.SECONDS).path("messageId").asText()).isNotBlank();
+            }
+            await(() -> "OFFLINE".equals(jdbc.queryForObject("SELECT status FROM iot_device WHERE id=?", String.class, device)));
+            request("POST", "/devices/" + device + "/commands", command, admin, 400);
+            assertThat(api("PUT", path, Map.of("enabled", false)).path("status").asText()).isEqualTo("STOPPED");
+            var restarted = api("PUT", path, Map.of("enabled", true));
+            assertThat(restarted.path("status").asText()).isEqualTo("RUNNING");
+            try (Socket second = new Socket("127.0.0.1", restarted.path("connection").path("listenPort").asInt())) {
+                second.setSoTimeout(5000);
+                second.getOutputStream().write("GW01".getBytes(StandardCharsets.US_ASCII));
+                assertThat(second.getInputStream().readNBytes(12)).hasSize(12);
+                api("POST", path + "/stop", null);
+                assertThat(second.getInputStream().read()).isEqualTo(-1);
+            }
+        } finally {
+            api("DELETE", path, null);
+            api("DELETE", "/devices/" + device, null);
+            api("DELETE", "/products/" + product, null);
+        }
+    }
+
     @Test void optionalVideoIsDisabledWithoutExternalService() throws Exception {
         String token = login("admin", "admin123");
         assertThat(request("GET", "/features", null, token, 200).path("video").asBoolean()).isFalse();
@@ -79,6 +144,7 @@ class EndToEndTest {
                 + "?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true");
         registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("MYSQL_USERNAME", "root"));
         registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("MYSQL_PASSWORD", "root"));
+        registry.add("iot.modbus-server.port", () -> 0);
         registry.add("iot.mqtt.port", () -> MQTT_PORT);
         registry.add("iot.mqtt.data-path", () -> Path.of(".cache", "mqtt", DATABASE).toAbsolutePath().toString());
     }

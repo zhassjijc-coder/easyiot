@@ -65,7 +65,7 @@ sudo systemctl status taosd taosadapter --no-pager
 taos -u root -p
 ```
 
-在客户端执行 `ALTER USER root PASS '<独立强密码>';`，密码不要写进 shell 命令或提交仓库。建议使用 `openssl rand -hex 24` 生成无引号/转义歧义的密码。退出客户端后验证 REST（curl 将交互询问密码）：
+在客户端执行 `ALTER USER root PASS '<独立强密码>';`，密码不要写进 shell 命令或提交仓库。建议使用 `printf 'Td9_%s\n' "$(openssl rand -hex 24)"` 生成包含大小写、数字和下划线的随机密码。3.3.8.8 镜像会拒绝纯小写十六进制密码。退出客户端后验证 REST（curl 将交互询问密码）：
 
 ```bash
 curl --fail --user root -H 'Content-Type: text/plain' \

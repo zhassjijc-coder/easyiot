@@ -23,11 +23,12 @@ export function localConfig(env = process.env) {
     mysqlPassword: env.EASYIOT_LOCAL_MYSQL_PASSWORD ?? 'root',
     httpPort: port('EASYIOT_LOCAL_HTTP_PORT', 8080), webPort: port('EASYIOT_LOCAL_WEB_PORT', 5173),
     mqttPort: port('EASYIOT_LOCAL_MQTT_PORT', 1883), modbusPort: 15020,
+    modbusServerPort: port('EASYIOT_LOCAL_MODBUS_SERVER_PORT', 15021),
     telemetryStore, tdengineUrl: tdengineUrl.origin, tdengineDatabase,
     tdengineUsername: env.EASYIOT_LOCAL_TDENGINE_USERNAME || 'root',
     tdenginePassword: env.EASYIOT_LOCAL_TDENGINE_PASSWORD ?? 'taosdata',
   }
-  if (new Set([config.httpPort, config.webPort, config.mqttPort, config.modbusPort]).size !== 4) throw new Error('HTTP, Web, MQTT and Modbus ports must be different')
+  if (new Set([config.httpPort, config.webPort, config.mqttPort, config.modbusPort, config.modbusServerPort]).size !== 5) throw new Error('HTTP, Web, MQTT and Modbus ports must be different')
   return config
 }
 
@@ -49,6 +50,7 @@ export function localEnvironment(config, root, secret, base = process.env) {
     IOT_TDENGINE_USERNAME: config.tdengineUsername, IOT_TDENGINE_PASSWORD: config.tdenginePassword,
     IOT_TDENGINE_TIMEOUT_MS: '5000', IOT_TDENGINE_KEEP_DAYS: '365',
     SERVER_ADDRESS: '127.0.0.1', SERVER_PORT: String(config.httpPort),
+    IOT_MODBUS_SERVER_HOST: '127.0.0.1', IOT_MODBUS_SERVER_PORT: String(config.modbusServerPort),
     IOT_MQTT_HOST: '127.0.0.1', IOT_MQTT_PORT: String(config.mqttPort), IOT_MQTT_DATA_PATH: path.join(root, 'deploy/.cache/local', config.database, 'mqtt'),
     IOT_JWT_SECRET: secret, IOT_SIMULATOR_ENABLED: 'true',
     IOT_DEMO_DATA_ENABLED: base.EASYIOT_LOCAL_DEMO_DATA_ENABLED === 'false' ? 'false' : 'true',

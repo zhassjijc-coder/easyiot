@@ -91,15 +91,16 @@
 设备接入重构为 **网关层(选协议+协议配置)→ 通道层(自定义点位+绑定设备 SN)→ 采集接收数据**。协议栈(ModbusTcpClient / ModbusPointMapping / 数据类型解码编码)与统一接入管道(IngestService)直接复用。
 
 ### 网关(iot_gateway)
-字段:`id, name, protocol("MODBUS_TCP"|"MQTT"), config(JSON), status("STOPPED"|"RUNNING"|"ERROR"), lastError, enabled, createdAt, updatedAt`
-- MODBUS_TCP config:`{"host":"127.0.0.1","port":15020,"unitId":1,"pollIntervalMs":3000,"timeoutMs":2500}`
+字段:`id, name, protocol("MQTT"|"MODBUS_TCP_SERVER"|"MODBUS_TCP"), config(JSON), status("STOPPED"|"RUNNING"|"ERROR"), lastError, enabled, createdAt, updatedAt`
+- MODBUS_TCP_SERVER（设备主动连接）config `{"heartbeatFormat":"TEXT","heartbeat":"GW01","heartbeatTimeoutSec":90,"unitId":1,"pollIntervalMs":3000,"timeoutMs":2500}`。心跳支持 TEXT / HEX，2–128 字节，不得重复或互为前缀。详见 [Modbus 接入](MODBUS.md)。
+- MODBUS_TCP（系统主动连接）config:`{"host":"127.0.0.1","port":15020,"unitId":1,"pollIntervalMs":3000,"timeoutMs":2500}`
 - MQTT config:`{"brokerHost":"...","brokerPort":1883,"username":"","password":"","clientId":"","subscribeTopics":["iot/device/+/data"],"qos":1}` —— 支持连接任意外部 Broker(也含指向本平台内嵌 Broker)
 - 指向内嵌 Broker 的 MQTT 网关:与平台内置订阅(`iot/device/+/data`)重复的主题自动跳过订阅(日志说明,防数据双写);其余主题(如 `demo/+/data`)正常订阅;全部重复则不建立客户端
-- 应用启动时自动 start 所有 enabled 网关;新建 enabled 网关也会自动启动;修改/通道变更时运行中的网关自动重启生效
+- 应用启动时自动 start 所有 enabled 网关;新建 enabled 网关也会自动启动;重复启动不重建连接。修改网关配置会重启运行中的网关。服务端模式修改通道时保留连接，下次轮询生效
 
 ### 通道(iot_channel)
 字段:`id, gatewayId, name, deviceSn(绑定设备 SN,数据归属), points(JSON 数组), enabled, createdAt, updatedAt`
-- MODBUS_TCP 点位:`{"propertyKey":"temperature","functionCode":3,"registerAddress":0,"registerLength":2,"modbusDataType":"FLOAT32","byteOrder":"ABCD","bitIndex":null,"scale":1.0}`(同功能码连续地址自动合并批量读)
+- 两种 Modbus TCP 模式共用点位:`{"propertyKey":"temperature","functionCode":3,"registerAddress":0,"registerLength":2,"modbusDataType":"FLOAT32","byteOrder":"ABCD","bitIndex":null,"scale":1.0}`(同功能码连续地址自动合并批量读)
 - MQTT 点位:`{"propertyKey":"temperature","path":"data.temperature","dataType":"NUMBER"}`(path 点分路径取 JSON 字段,dataType NUMBER/BOOLEAN/STRING/ENUM;未定义 points 的通道把 payload.data 整体透传,保持旧行为)
 
 ### Gateway/Channel REST API
@@ -111,9 +112,10 @@
 - `GET/POST /api/gateways/{id}/channels`;`GET/PUT/DELETE /api/channels/{id}`(points 随通道整体保存)
 
 ### 采集与命令路由(运行时)
+- MODBUS_TCP_SERVER 网关由 Netty 监听，按首个心跳绑定当前连接。列表的 `connection` 与运行状态的 `runtimeInfo` 返回 listenPort、connected，在线时还包括 remoteIp、remotePort、connectedAt、lastHeartbeatAt（毫秒）。RUNNING 表示监听任务已启动，connected 表示设备已连接。断开或心跳超时后等待重连，离线命令不会排队或转发到其他协议。
 - MODBUS_TCP 网关:按 config 连接,轮询其通道点位,解码后 `IngestService.ingest(通道.deviceSn, ts, values)`;连续 ≥3 次失败 → 通道设备全部 deviceOffline + 网关 status=ERROR+lastError,成功恢复 RUNNING
 - MQTT 网关:Paho 客户端连接 config 指定的 Broker 并订阅 subscribeTopics;从 topic 分段或 payload.sn 解析 SN,匹配 deviceSn 相同的通道,按 points.path 提取后 ingest
-- 命令下发(POST /api/devices/{id}/commands):按设备 SN 反查通道→网关 —— MODBUS_TCP 网关按通道点位映射写寄存器(FC05/FC06/FC16,含 scale 反向);MQTT 网关向该网关 Broker 发布 `iot/device/{sn}/command`(指向内嵌 Broker 时复用平台内置链路)。无网关时:MQTT 产品走内嵌 Broker 兜底,MODBUS_TCP 产品报错(必须经网关)
+- 命令下发(POST /api/devices/{id}/commands):按设备 SN 反查通道→网关 —— 两种 Modbus TCP 网关按通道点位映射写寄存器(FC05/FC06/FC16,含 scale 反向);MQTT 网关向该网关 Broker 发布 `iot/device/{sn}/command`(指向内嵌 Broker 时复用平台内置链路)。无网关时:MQTT 产品走内嵌 Broker 兜底,两种 Modbus TCP 产品报错(必须经网关)
 
 ### 设备 API 变更
 - 设备列表/详情新增 `gatewayName` 字段(按通道 deviceSn 反查,轻量实现,未接入网关为 null)

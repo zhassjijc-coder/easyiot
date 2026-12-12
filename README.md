@@ -8,7 +8,7 @@
 
 | 模块 | 能力 |
 | --- | --- |
-| 设备接入 | MQTT、Modbus TCP；网关与通道管理、自定义点位映射、外部 EMQX 接入 |
+| 设备接入 | MQTT、[Modbus TCP 客户端与服务端](docs/MODBUS.md)，支持设备主动连接、心跳识别、点位映射和外部 EMQX |
 | 产品与设备 | 产品物模型、设备管理、在线状态、属性命令下发 |
 | 数据与告警 | TDengine 遥测历史、实时曲线、阈值告警、告警处理、WebSocket 推送；MySQL 保存业务配置与可靠待写队列 |
 | 看板与云组态 | 列表管理、拖拽编辑和独立标签页预览；云组态有 24 种组件，支持设备绑定和 JSON 导入导出 |
@@ -51,7 +51,7 @@ Docker 在构建阶段提供 Java 和 Node.js，Compose 启动 MySQL、TDengine 
 cp -n backend/.env.example backend/.env
 ```
 
-编辑 `backend/.env`，填写 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`（使用不同密码）、`IOT_TDENGINE_PASSWORD`（TDengine 独立密码）及 `IOT_JWT_SECRET`（至少 32 字符的随机值，可用 `openssl rand -hex 32` 生成）。已有部署保留原配置与项目名。
+编辑 `backend/.env`，填写 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`（使用不同密码）、`IOT_TDENGINE_PASSWORD`（TDengine 独立密码，建议用 `printf 'Td9_%s\n' "$(openssl rand -hex 24)"` 生成）及 `IOT_JWT_SECRET`（至少 32 字符的随机值，可用 `openssl rand -hex 32` 生成）。已有部署保留原配置与项目名。
 
 默认不创建演示数据，仅初始化必需的管理员。没有硬件时，可设置 `IOT_DEMO_DATA_ENABLED=true` 初始化一次演示产品/设备，再设置 `IOT_SIMULATOR_ENABLED=true` 体验模拟遥测；Modbus 采集需另外连接真实或模拟从站。
 

@@ -4,6 +4,7 @@ import com.easyiot.entity.IotChannel;
 import com.easyiot.entity.IotGateway;
 import com.easyiot.modbus.ModbusPointMapping;
 import com.easyiot.modbus.ModbusTcpClient;
+import com.easyiot.modbus.ModbusTcpServer;
 import com.easyiot.service.IngestService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,6 +37,19 @@ public class ModbusGatewayTask {
     private final ObjectMapper objectMapper;
     private final IngestService ingestService;
     private final GatewayRuntimeManager manager;
+    private ModbusTcpServer.Binding binding;
+
+    void listen(ModbusTcpServer server) {
+        binding = server.register(gateway, timeoutMs(gateway), () -> manager.disconnected(gateway.getId(), this));
+    }
+
+    void stop() {
+        if (binding != null) binding.close();
+    }
+
+    boolean isReverse() { return binding != null; }
+
+    boolean ready() { return binding == null || binding.client() != null; }
 
     public ModbusGatewayTask(IotGateway gateway, ObjectMapper objectMapper,
                              IngestService ingestService, GatewayRuntimeManager manager) {
@@ -123,7 +137,11 @@ public class ModbusGatewayTask {
     public void poll(List<IotChannel> channels) {
         long ts = System.currentTimeMillis();
         Exception failure = null;
-        try (ModbusTcpClient client = new ModbusTcpClient(host(gateway), port(gateway), timeoutMs(gateway))) {
+        boolean sampled = false;
+        // close() only releases outgoing sockets. A persistent session is owned by the binding.
+        try (ModbusTcpClient client = binding == null
+                ? new ModbusTcpClient(host(gateway), port(gateway), timeoutMs(gateway)) : binding.client()) {
+            if (client == null) return;
             for (IotChannel channel : channels) {
                 List<ModbusPointMapping> mappings = parsePoints(objectMapper, channel);
                 if (mappings.isEmpty()) {
@@ -131,16 +149,18 @@ public class ModbusGatewayTask {
                 }
                 Map<String, Object> values = readChannelValues(client, unitId(gateway), mappings);
                 if (!values.isEmpty()) {
+                    if (binding != null && binding.client() != client) return;
                     manager.ingestChannelValues(gateway.getId(), this, channel, values, ts);
+                    sampled = true;
                 }
             }
         } catch (Exception e) {
             failure = e;
         }
-        if (failure == null) {
-            manager.onPollSuccess(gateway.getId(), this, ts);
-        } else {
+        if (failure != null) {
             manager.onPollFailure(gateway.getId(), this, channels, failure);
+        } else if (sampled) {
+            manager.onPollSuccess(gateway.getId(), this, ts);
         }
     }
 

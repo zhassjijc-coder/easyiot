@@ -117,7 +117,7 @@ chmod 0600 backend/.env
 
 db_password=$(openssl rand -base64 32)
 root_password=$(openssl rand -base64 32)
-td_password=$(openssl rand -hex 24)
+td_password="Td9_$(openssl rand -hex 24)"
 jwt_secret=$(openssl rand -base64 48)
 release_id=$(date +%Y%m%d-%H%M%S)
 
@@ -160,7 +160,7 @@ MySQL 镜像的初始化环境变量只在空数据目录初始化时设置数�
 | `EASYIOT_IMAGE_TAG` | 后端和前端共用发布标签，建议每次发布使用不同值 |
 | `MYSQL_DB` / `MYSQL_USERNAME` | 默认 `easyiot`；后端在 Compose 网络访问 `mysql:3306` |
 | `MYSQL_PASSWORD` / `MYSQL_ROOT_PASSWORD` | 必填，分别用于应用账号与数据库管理员账号 |
-| `IOT_TDENGINE_PASSWORD` | 必填，TDengine 独立密码；首次初始化 root，已有卷必须沿用实际密码 |
+| `IOT_TDENGINE_PASSWORD` | 必填，TDengine 独立密码，包含大小写字母、数字和下划线。首次初始化 root，已有卷必须沿用实际密码 |
 | `IOT_TDENGINE_URL` / `IOT_TDENGINE_DATABASE` | 默认 `http://tdengine:6041` / `easyiot_ts`，仅 Compose 内网访问 |
 | `IOT_TELEMETRY_STORE` | 默认 `tdengine`；可选 `mysql`，当前选择哪个库就读写哪个库，不需要迁移历史 |
 | `IOT_JWT_SECRET` | 必填，生产使用至少 32 字节随机材料；升级时保留可避免无意失效登录 |
@@ -171,7 +171,9 @@ MySQL 镜像的初始化环境变量只在空数据目录初始化时设置数�
 | `EASYIOT_API_BIND` / `EASYIOT_API_PORT` | 宿主机 `127.0.0.1:8080` 映射到后端的 8080 |
 | `EASYIOT_MQTT_BIND` / `EASYIOT_MQTT_PORT` | 宿主机 `127.0.0.1:1883` 映射到后端的 1883 |
 
-宿主机端口可以在 `.env` 修改，**容器内部端口固定**：MySQL 3306、TDengine REST 6041、后端 HTTP 8080、内嵌 MQTT 1883、Nginx 80。例如 `EASYIOT_MQTT_PORT=1884` 只改变宿主机映射，不能同步把内部 `IOT_MQTT_PORT` 改成 1884。MySQL 不发布宿主机端口。
+若使用 [Modbus TCP 服务端](MODBUS.md)，在 `backend/.env` 将 `EASYIOT_MODBUS_SERVER_BIND` 从 `127.0.0.1` 改为服务器 VPN 地址，`EASYIOT_MODBUS_SERVER_PORT` 默认为 `15021`。只放行设备网段。
+
+宿主机端口可以在 `.env` 修改，**容器内部端口固定**：MySQL 3306、TDengine REST 6041、后端 HTTP 8080、内嵌 MQTT 1883、Modbus TCP 15021、Nginx 80。例如 `EASYIOT_MQTT_PORT=1884` 只改变宿主机映射，不能同步把内部 `IOT_MQTT_PORT` 改成 1884。MySQL 不发布宿主机端口。
 
 ## 4. 构建并启动完整栈
 

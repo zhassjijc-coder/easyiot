@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
 const compiled = await build({ stdin: { contents: `export * from './src/utils/data'; export * from './src/utils/configuration'; export * from './src/utils/pagination'`, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, write: false, format: 'esm', platform: 'node', tsconfig: 'tsconfig.json' })
-const { numericTelemetryValue, mergeSeriesPoints, normalizeProductProperties, normalizeChannelPoints, collectPages } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { validHeartbeat, PROTOCOL_OPTIONS, numericTelemetryValue, mergeSeriesPoints, normalizeProductProperties, normalizeChannelPoints, collectPages } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 
 test('charts reject empty, boolean and non-finite telemetry while preserving zero and numeric strings', () => {
   for (const value of [null, undefined, '', '  ', true, false, NaN, Infinity, 'Infinity', '-Infinity', 'abc']) assert.equal(numericTelemetryValue(value), undefined)
@@ -29,6 +29,17 @@ test('Modbus channel points reject duplicate keys, fractional addresses and inva
   assert.equal(normalizeChannelPoints([point], 'MODBUS_TCP')[0].propertyKey, 'running')
   for (const patch of [{ registerAddress: .5 }, { registerAddress: 65536 }, { bitIndex: 16 }, { registerLength: 0 }, { functionCode: 6 }, { scale: Infinity }]) assert.throws(() => normalizeChannelPoints([{ ...point, ...patch }], 'MODBUS_TCP'))
   assert.throws(() => normalizeChannelPoints([point, point], 'MODBUS_TCP'), /重复/)
+})
+
+test('three gateway modes and exact text or HEX heartbeat validation', () => {
+  assert.deepEqual(PROTOCOL_OPTIONS.map(p => p.value), ['MQTT', 'MODBUS_TCP_SERVER', 'MODBUS_TCP'])
+  for (const value of ['GW01', '设备01', 'A'.repeat(128)]) assert.ok(validHeartbeat(value, 'TEXT'))
+  for (const value of ['', ' ', 'A', '汉'.repeat(43)]) assert.ok(!validHeartbeat(value, 'TEXT'))
+  assert.ok(validHeartbeat('00 01 0D 0a', 'HEX'))
+  for (const value of ['00', 'AAA', '0x1234', '123G', 'AB'.repeat(129)]) assert.ok(!validHeartbeat(value, 'HEX'))
+  const point = { propertyKey: ' temp ', functionCode: 3, registerAddress: 0, modbusDataType: 'UINT16' }
+  assert.equal(normalizeChannelPoints([point], 'MODBUS_TCP_SERVER')[0].propertyKey, 'temp')
+  assert.throws(() => normalizeChannelPoints([{ ...point, registerAddress: -1 }], 'MODBUS_TCP_SERVER'))
 })
 
 test('MQTT points trim JSON paths and reject the unfinished default data path', () => {
